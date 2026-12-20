@@ -1,0 +1,52 @@
+# ClassLink: MySQL + backend.
+#
+# Local dev (from the repo root) - start only MySQL, run the backend from your IDE/mvnw:
+#   docker compose --env-file .env -f infra/docker-compose.yml up -d mysql
+#
+# VPS (/opt/classlink contains this file and .env) - CI runs:
+#   docker compose pull backend && docker compose up -d
+#
+# All values come from .env (see .env.example). Nothing secret is written here.
+
+name: classlink
+
+services:
+  mysql:
+    image: mysql:8.4
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: ${MYSQL_DATABASE}
+      MYSQL_USER: ${MYSQL_USER}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      TZ: Asia/Colombo
+    ports:
+      # Only reachable from this machine, never from the internet
+      - "127.0.0.1:3306:3306"
+    volumes:
+      - mysql-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-u", "root", "-p${MYSQL_ROOT_PASSWORD}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    image: ghcr.io/ratchet3064/classlink-backend:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+    environment:
+      # Inside the compose network the database host is the service name "mysql"
+      DB_URL: jdbc:mysql://mysql:3306/${MYSQL_DATABASE}
+      DB_USERNAME: ${MYSQL_USER}
+      DB_PASSWORD: ${MYSQL_PASSWORD}
+      APP_BASE_DOMAIN: ${APP_BASE_DOMAIN}
+      TZ: Asia/Colombo
+    ports:
+      # nginx on the host proxies /api here; not exposed to the internet
+      - "127.0.0.1:8080:8080"
+
+volumes:
+  mysql-data:
