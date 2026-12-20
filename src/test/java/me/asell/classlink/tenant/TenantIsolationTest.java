@@ -1,0 +1,145 @@
+package me.asell.classlink.tenant;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import jakarta.servlet.http.Cookie;
+import java.util.List;
+import me.asell.classlink.support.IntegrationTest;
+import me.asell.classlink.user.AppUser;
+import me.asell.classlink.user.Role;
+import me.asell.classlink.user.UserRepository;
+import me.asell.classlink.user.UserService;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.MediaType;
+
+/**
+ * Proves that one institute can never see or use another institute's data.
+ * Two institutes, "royal" and "nalanda", each with their own users.
+ */
+class TenantIsolationTest extends IntegrationTest {
+
+    @Autowired
+    UserRepository userRepository;
+
+    @Autowired
+    UserService userService;
+
+    String royalSlug;
+    String nalandaSlug;
+    Institute royal;
+    Institute nalanda;
+
+    @BeforeEach
+    void createTwoInstitutes() {
+        royalSlug = uniqueSlug("royal");
+        nalandaSlug = uniqueSlug("nalanda");
+        royal = createInstitute(royalSlug);
+        nalanda = createInstitute(nalandaSlug);
+        TenantContext.runAs(royal.getId(), () ->
+                userService.createUser("Royal Teacher", "teacher@royal.test", PASSWORD, Role.TEACHER));
+    }
+
+    // ---- Repository level: Hibernate @TenantId filtering ----
+
+    @Test
+    void queriesOnlyReturnTheCurrentInstitutesRows() {
+        List<AppUser> royalUsers = TenantContext.runAs(royal.getId(), userRepository::findAll);
+
+        assertThat(royalUsers).hasSize(2)
+                .allMatch(user -> user.getInstituteId().equals(royal.getId()));
+        assertThat(royalUsers).extracting(AppUser::getEmail)
+                .containsExactlyInAnyOrder(ownerEmail(royalSlug), "teacher@royal.test");
+    }
+
+    @Test
+    void findByIdCannotReachAnotherInstitutesRow() {
+        Long nalandaOwnerId = TenantContext.runAs(nalanda.getId(),
+                () -> userRepository.findByEmail(ownerEmail(nalandaSlug)).orElseThrow().getId());
+
+        assertThat(TenantContext.runAs(royal.getId(), () -> userRepository.findById(nalandaOwnerId))).isEmpty();
+        assertThat(TenantContext.runAs(nalanda.getId(), () -> userRepository.findById(nalandaOwnerId))).isPresent();
+    }
+
+    @Test
+    void withoutAnInstituteNothingIsVisible() {
+        assertThat(userRepository.findAll()).isEmpty();
+        assertThat(userRepository.findByEmail(ownerEmail(royalSlug))).isEmpty();
+    }
+
+    @Test
+    void newRowsAreStampedWithTheCurrentInstitute() {
+        AppUser created = TenantContext.runAs(nalanda.getId(), () ->
+                userService.createUser("Nalanda Staff", "staff@nalanda.test", PASSWORD, Role.STAFF));
+
+        assertThat(created.getInstituteId()).isEqualTo(nalanda.getId());
+    }
+
+    @Test
+    void sameEmailInTwoInstitutesIsTwoSeparateAccounts() throws Exception {
+        TenantContext.runAs(royal.getId(), () ->
+                userService.createUser("Shared A", "shared@test.lk", "royal-password", Role.PARENT));
+        TenantContext.runAs(nalanda.getId(), () ->
+                userService.createUser("Shared B", "shared@test.lk", "nalanda-password", Role.PARENT));
+
+        login(royalSlug, "shared@test.lk", "royal-password");
+        login(nalandaSlug, "shared@test.lk", "nalanda-password");
+        mockMvc.perform(post("/api/auth/login").with(host(nalandaSlug + ".localhost")).with(xsrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"shared@test.lk\",\"password\":\"royal-password\"}"))
+                .andExpect(status().isUnauthorized());
+    }
+
+    // ---- HTTP level: subdomain + JWT ----
+
+    @Test
+    void loginCookieOfOneInstituteIsRejectedOnAnother() throws Exception {
+        Cookie royalCookie = login(royalSlug, ownerEmail(royalSlug), PASSWORD);
+
+        mockMvc.perform(get("/api/auth/me").with(host(royalSlug + ".localhost")).cookie(royalCookie))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.institute.slug").value(royalSlug));
+
+        mockMvc.perform(get("/api/auth/me").with(host(nalandaSlug + ".localhost")).cookie(royalCookie))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.message").value("This login belongs to a different institute"));
+    }
+
+    @Test
+    void ownerCannotLogInOnAnotherInstitutesSubdomain() throws Exception {
+        mockMvc.perform(post("/api/auth/login").with(host(nalandaSlug + ".localhost")).with(xsrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"%s\",\"password\":\"%s\"}".formatted(ownerEmail(royalSlug), PASSWORD)))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void unknownSubdomainIs404() throws Exception {
+        mockMvc.perform(get("/api/institute").with(host("does-not-exist.localhost")))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.message").value("Institute not found"));
+    }
+
+    @Test
+    void platformHostHasNoInstituteEndpoints() throws Exception {
+        mockMvc.perform(get("/api/auth/me").with(host("localhost"))).andExpect(status().isNotFound());
+        mockMvc.perform(get("/api/institute").with(host("localhost"))).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void platformEndpointsAreNotAvailableOnAnInstituteHost() throws Exception {
+        mockMvc.perform(get("/api/platform/slug-available").param("slug", "abc")
+                        .with(host(royalSlug + ".localhost")))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void foreignHostIs404() throws Exception {
+        mockMvc.perform(get("/api/institute").with(host("evil.example.com"))).andExpect(status().isNotFound());
+    }
+}

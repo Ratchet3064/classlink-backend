@@ -1,0 +1,6 @@
+# Settings for tests (activated with @ActiveProfiles("test")). The database comes from
+# Testcontainers. This JWT secret is a fixed TEST value, not used anywhere real.
+app:
+  base-domain: localhost
+  jwt-secret: dGVzdC1vbmx5LWp3dC1zZWNyZXQtZm9yLWNsYXNzbGluay10ZXN0cy0xMjM0NTY3ODkw
+  cookie-secure: false
