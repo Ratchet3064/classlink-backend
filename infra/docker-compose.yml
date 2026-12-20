@@ -43,6 +43,8 @@ services:
       DB_USERNAME: ${MYSQL_USER}
       DB_PASSWORD: ${MYSQL_PASSWORD}
       APP_BASE_DOMAIN: ${APP_BASE_DOMAIN}
+      JWT_SECRET: ${JWT_SECRET}
+      APP_COOKIE_SECURE: "true"   # production is always HTTPS
       TZ: Asia/Colombo
     ports:
       # nginx on the host proxies /api here; not exposed to the internet
