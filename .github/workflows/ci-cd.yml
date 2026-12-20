@@ -1,8 +1,10 @@
 # Backend CI/CD
 #  - Every pull request and push: run all tests (Testcontainers uses the runner's Docker).
 #  - Push to main: build the Docker image, push it to GHCR, deploy it to the VPS.
+#    Only when the repository variable DEPLOY_ENABLED is 'true'; otherwise deploy is skipped.
 #
 # Repository secrets needed: VPS_HOST, VPS_USER, VPS_SSH_KEY
+# Repository variable: DEPLOY_ENABLED
 
 name: Backend CI/CD
 
@@ -35,7 +37,8 @@ jobs:
 
   deploy:
     needs: test
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    # Skipped (not failed) until the VPS is ready: set the repo variable DEPLOY_ENABLED=true
+    if: vars.DEPLOY_ENABLED == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: read

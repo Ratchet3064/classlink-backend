@@ -69,6 +69,9 @@ Pushing to `main` runs `.github/workflows/ci-cd.yml`:
 5. Wait for `https://class.asell.me/api/health` to answer
 
 GitHub secrets: `VPS_HOST`, `VPS_USER`, `VPS_SSH_KEY` (private key of the deploy user).
+Steps 2–5 only run when the repository variable `DEPLOY_ENABLED` is `true`
+(Settings → Secrets and variables → Actions → Variables). Until then the deploy job is skipped,
+and tests still run on every push.
 
 ### One-time VPS setup (Ubuntu)
 

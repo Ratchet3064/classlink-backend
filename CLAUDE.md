@@ -60,4 +60,5 @@ Inside a feature package:
 
 Push to `main` -> `.github/workflows/ci-cd.yml`: tests -> image to `ghcr.io/ratchet3064/classlink-backend`
 -> copies `infra/docker-compose.yml` to `/opt/classlink` -> `docker compose pull && up -d` -> checks
-`https://class.asell.me/api/health`. `infra/nginx.conf` is installed on the VPS by hand (see README).
+`https://class.asell.me/api/health`. The deploy job only runs when the repo variable
+`DEPLOY_ENABLED` is `true`. `infra/nginx.conf` is installed on the VPS by hand (see README).
