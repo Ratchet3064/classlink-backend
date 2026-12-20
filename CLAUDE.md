@@ -10,7 +10,7 @@ Spring Boot 3.5 · **Java 17** · Maven wrapper (`./mvnw`) · Spring Security ·
 ## Commands
 
 ```bash
-cp .env.example .env                                              # once, then edit values
+cp .env.example .env                                              # once, then edit values (JWT_SECRET is required)
 docker compose --env-file .env -f infra/docker-compose.yml up -d mysql   # local MySQL
 ./mvnw spring-boot:run                                            # run on :8080 (reads .env)
 ./mvnw test                                                       # all tests
@@ -43,8 +43,15 @@ Inside a feature package:
   `course_session`, `enrollment`, `/api/courses`). Error messages shown to users say "class".
 - **Tenancy:** never set `instituteId` by hand and never write native SQL on tenant tables;
   Hibernate `@TenantId` does both. Tenant-related changes need `TenantIsolationTest` cases.
-- **Security:** every endpoint has `@PreAuthorize` (except public ones listed in `SecurityConfig`).
-  Passwords: BCrypt. Auth: JWT in the `CL_SESSION` httpOnly cookie.
+  `TenantContext` holds the current institute id (set by `TenantFilter` from the subdomain).
+  With no institute, `TenantIdResolver` returns `0`, so tenant queries return nothing.
+  A Hibernate session keeps the tenant it opened with: to act for another institute, use
+  `TenantContext.runAs(id, ...)` around a **new** transaction (see `InstituteService.signUp`).
+- **Security:** every controller method has `@PreAuthorize` (`permitAll()` for public ones, which
+  are also listed in `SecurityConfig`). Passwords: BCrypt. Auth: JWT in the `CL_SESSION` httpOnly
+  cookie; `JwtAuthFilter` reloads the user each request. Get the user with
+  `@AuthenticationPrincipal CurrentUser`. Role check: `hasRole('OWNER')` / `hasAnyRole(...)`.
+- **CSRF:** on for all POST/PUT/DELETE (cookie `XSRF-TOKEN` -> header `X-XSRF-TOKEN`).
 - **Migrations:** `src/main/resources/db/migration/V<n>__<what>.sql`, one per milestone at least.
   Never edit a migration that has been merged to `main`. `ddl-auto` stays `validate`.
 - **Errors:** throw `NotFoundException`, `BadRequestException`, etc.; `GlobalExceptionHandler`
@@ -54,7 +61,11 @@ Inside a feature package:
   Inject `Clock` for "now" so tests can control time.
 - **Config:** all secrets via environment variables / `.env`. Add every new variable to `.env.example`.
 - Constructor injection only (no `@Autowired` fields in main code). No Lombok: keep code explicit.
-- Tests: `@WebMvcTest` for controllers, Testcontainers `@SpringBootTest` for anything touching the DB.
+- **Tests:** plain unit tests for pure logic; anything touching the DB or HTTP extends
+  `support.IntegrationTest` (shared Testcontainers MySQL, MockMvc). Use its helpers:
+  `host("royal.localhost")` to pick the institute, `xsrf()` for POST/PUT/DELETE,
+  `createInstitute(uniqueSlug("x"))` for data, `login(...)` for a session cookie.
+  Do NOT use Spring's `csrf()` test helper: it replaces the real CSRF repository for the whole run.
 
 ## Deployment
 

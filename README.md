@@ -17,14 +17,46 @@ JUnit 5 + Testcontainers · Docker · GitHub Actions · GHCR
 Requirements: JDK 17, Docker Desktop.
 
 ```bash
-cp .env.example .env            # then set the passwords
+cp .env.example .env            # then set the passwords, and JWT_SECRET:
+openssl rand -base64 48         #   paste the output as JWT_SECRET=... in .env
 docker compose --env-file .env -f infra/docker-compose.yml up -d mysql
 ./mvnw spring-boot:run
 curl http://localhost:8080/api/health      # {"status":"UP","database":"UP"}
 ```
 
-Run the frontend (`npm run dev` in classlink-frontend) and open http://localhost:5173.
-Institutes will be at `http://<slug>.localhost:5173`.
+Then run the frontend (`npm run dev` in classlink-frontend):
+
+1. Open http://localhost:5173 (the platform site) and register an institute, e.g. slug `royal`.
+2. Go to http://royal.localhost:5173/login and log in as the owner you just created.
+
+## How multi-tenancy works
+
+1. `TenantFilter` reads the host name: `royal.localhost` -> slug `royal` -> institute id, stored in
+   `TenantContext` for this request. Unknown institute -> 404.
+2. Every tenant entity extends `TenantScopedEntity` (`@TenantId institute_id`). Hibernate asks
+   `TenantIdResolver` for the current institute and adds `where institute_id = ?` to every query,
+   and fills `institute_id` on every insert.
+3. The login token (cookie `CL_SESSION`) contains the institute id. `JwtAuthFilter` returns 403
+   if it differs from the subdomain's institute.
+
+`TenantIsolationTest` proves all of this against a real MySQL.
+
+## API so far
+
+| Method | Path | Who | What |
+|---|---|---|---|
+| GET | `/api/health` | anyone, any host | app + database status |
+| GET | `/api/auth/csrf` | anyone, any host | issues the `XSRF-TOKEN` cookie |
+| POST | `/api/platform/institutes` | anyone, platform host | register an institute + owner |
+| GET | `/api/platform/slug-available?slug=` | anyone, platform host | is this subdomain free? |
+| GET | `/api/institute` | anyone, institute host | institute name (login page) |
+| POST | `/api/auth/login` | anyone, institute host | email + password -> `CL_SESSION` cookie |
+| POST | `/api/auth/logout` | anyone | clears the cookie |
+| GET | `/api/auth/me` | logged in | current user + institute |
+| PUT | `/api/auth/password` | logged in | change own password |
+
+Errors are always JSON: `{"status": 400, "message": "...", "fieldErrors": {...}}`.
+POST/PUT/DELETE need the CSRF header `X-XSRF-TOKEN` (value of the `XSRF-TOKEN` cookie).
 
 ## Tests
 
@@ -39,11 +71,16 @@ Integration tests start a real MySQL with Testcontainers (skipped if Docker is n
 ```
 src/main/java/me/asell/classlink/
   ClassLinkApplication.java
-  config/     SecurityConfig
-  health/     HealthController  (GET /api/health)
+  config/     SecurityConfig (CSRF, URL rules, JWT filter), JpaConfig, ClockConfig
+  common/     TenantScopedEntity, ApiError, GlobalExceptionHandler, exceptions
+  tenant/     TenantFilter, TenantContext, TenantIdResolver, HostParser, Institute, sign-up
+  auth/       JwtService, JwtAuthFilter, AuthCookies, AuthService, AuthController
+  user/       AppUser, Role, UserRepository, UserService
+  health/     HealthController
 src/main/resources/
   application.yml
-  db/migration/                 Flyway migrations
+  db/migration/                 Flyway migrations (V1__auth_tenancy.sql)
+src/test/java/.../support/IntegrationTest.java   shared Testcontainers MySQL + helpers
 infra/
   docker-compose.yml            MySQL + backend (local dev uses only MySQL)
   nginx.conf                    VPS reverse proxy + static frontend
