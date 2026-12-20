@@ -18,7 +18,8 @@ import org.springframework.web.filter.OncePerRequestFilter;
  * based on the host name: royal.class.asell.me -> institute "royal".
  *
  * Rules for /api requests:
- *  - /api/health is always allowed (used by deploy checks, on any host).
+ *  - /api/health and /api/auth/csrf are allowed on any host, without an institute
+ *    (deploy checks; the sign-up form on the platform site needs a CSRF token too).
  *  - Platform host (class.asell.me): only /api/platform/** (sign-up). Anything else -> 404.
  *  - Institute host: the institute must exist and be active, otherwise 404. Its id is put in
  *    TenantContext for the rest of the request. /api/platform/** is not available here.
@@ -44,7 +45,7 @@ public class TenantFilter extends OncePerRequestFilter {
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
             throws ServletException, IOException {
         String path = request.getRequestURI();
-        if (!path.startsWith("/api/") || path.equals("/api/health")) {
+        if (!path.startsWith("/api/") || path.equals("/api/health") || path.equals("/api/auth/csrf")) {
             chain.doFilter(request, response);
             return;
         }

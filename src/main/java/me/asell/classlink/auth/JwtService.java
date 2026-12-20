@@ -16,7 +16,8 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 /**
- * Creates and checks the login token (a JWT signed with HS256).
+ * Creates and checks the login token (a JWT signed with HMAC-SHA; jjwt picks HS256/384/512
+ * from the key length, so a 48-byte secret gives HS384).
  *
  * The token says "user 12 of institute 3, valid until 18:00". It is signed with JWT_SECRET,
  * so nobody can change it without the server noticing. It is stored in the httpOnly

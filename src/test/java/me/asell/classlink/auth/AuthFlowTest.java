@@ -119,6 +119,13 @@ class AuthFlowTest extends IntegrationTest {
     }
 
     @Test
+    void csrfEndpointAlsoWorksOnThePlatformSiteForSignUp() throws Exception {
+        mockMvc.perform(get("/api/auth/csrf").with(host("localhost")))
+                .andExpect(status().isNoContent())
+                .andExpect(cookie().exists("XSRF-TOKEN"));
+    }
+
+    @Test
     void csrfEndpointIssuesTheXsrfCookie() throws Exception {
         String slug = uniqueSlug("xsrf");
         createInstitute(slug);
