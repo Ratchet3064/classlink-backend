@@ -1,30 +1,76 @@
 package me.asell.classlink.config;
 
+import me.asell.classlink.auth.AuthCookies;
+import me.asell.classlink.auth.JwtAuthFilter;
+import me.asell.classlink.auth.JwtService;
+import me.asell.classlink.common.ApiErrorWriter;
+import me.asell.classlink.user.UserRepository;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpMethod;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
+import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.http.SessionCreationPolicy;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
+import org.springframework.security.web.csrf.CsrfException;
+import org.springframework.security.web.csrf.CsrfTokenRequestAttributeHandler;
 
 /**
- * Security rules. In feat/setup only the health endpoint is open and everything else
- * is denied. feat/auth-tenancy adds the JWT cookie filter, login and CSRF.
+ * Security rules for the API.
+ *
+ * Order of work on each request:
+ *   TenantFilter (which institute?) -> JwtAuthFilter (who is logged in?) -> CSRF check
+ *   -> URL rules below -> @PreAuthorize on the controller method (which roles?).
  */
 @Configuration
 @EnableMethodSecurity // enables @PreAuthorize on controller methods
 public class SecurityConfig {
 
     @Bean
-    SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
+    PasswordEncoder passwordEncoder() {
+        return new BCryptPasswordEncoder();
+    }
+
+    @Bean
+    SecurityFilterChain securityFilterChain(HttpSecurity http, JwtService jwtService,
+                                            UserRepository userRepository, AuthCookies authCookies,
+                                            ApiErrorWriter errorWriter) throws Exception {
+        // CSRF protection, because the login is a cookie the browser sends automatically.
+        // Spring puts a random token in the XSRF-TOKEN cookie (readable by JavaScript); the frontend
+        // must copy it into the X-XSRF-TOKEN header. Another website can't read our cookie, so it
+        // can't send the header, so its forged requests are rejected.
+        CookieCsrfTokenRepository csrfRepository = CookieCsrfTokenRepository.withHttpOnlyFalse();
+        csrfRepository.setCookieCustomizer(cookie -> cookie.sameSite("Lax"));
+
         http
-                // No server-side HTTP session: auth will come from a JWT cookie on every request.
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
-                .httpBasic(b -> b.disable())
-                .formLogin(f -> f.disable())
+                .httpBasic(AbstractHttpConfigurer::disable)
+                .formLogin(AbstractHttpConfigurer::disable)
+                .logout(AbstractHttpConfigurer::disable) // we have our own POST /api/auth/logout
+                .csrf(csrf -> csrf
+                        .csrfTokenRepository(csrfRepository)
+                        .csrfTokenRequestHandler(new CsrfTokenRequestAttributeHandler()))
+                .exceptionHandling(e -> e
+                        .authenticationEntryPoint((request, response, ex) ->
+                                errorWriter.write(response, 401, "Please log in"))
+                        .accessDeniedHandler((request, response, ex) -> errorWriter.write(response, 403,
+                                ex instanceof CsrfException
+                                        ? "Security token missing or expired. Please reload the page."
+                                        : "You do not have permission to do this")))
                 .authorizeHttpRequests(auth -> auth
-                        .requestMatchers("/api/health").permitAll()
-                        .anyRequest().denyAll());
+                        .requestMatchers("/error").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/health", "/api/institute",
+                                "/api/auth/csrf", "/api/platform/slug-available").permitAll()
+                        .requestMatchers(HttpMethod.POST, "/api/auth/login", "/api/auth/logout",
+                                "/api/platform/institutes").permitAll()
+                        .anyRequest().authenticated())
+                .addFilterBefore(new JwtAuthFilter(jwtService, userRepository, authCookies, errorWriter),
+                        UsernamePasswordAuthenticationFilter.class);
         return http.build();
     }
 }
