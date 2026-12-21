@@ -7,6 +7,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import jakarta.servlet.http.Cookie;
+import java.time.YearMonth;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
 import me.asell.classlink.support.IntegrationTest;
@@ -216,5 +218,68 @@ class TenantIsolationTest extends IntegrationTest {
         login(royalSlug, "TS-00001", PASSWORD);
         postAs(nalandaSlug, null, "/api/auth/login", Map.of("login", "TS-00001", "password", PASSWORD))
                 .andExpect(status().isUnauthorized());
+    }
+
+    // ---- Fees (feat/fees) ----
+
+    @Test
+    void anotherInstitutesInvoicesAndReceiptsCannotBeSeenPaidOrWaived() throws Exception {
+        Cookie royalOwner = login(royalSlug, ownerEmail(royalSlug), PASSWORD);
+        Cookie nalandaOwner = login(nalandaSlug, ownerEmail(nalandaSlug), PASSWORD);
+        Long nalandaTeacher = createUser(nalanda, Role.TEACHER, "teacher@nalanda.test");
+        Long physics = createCourse(nalandaSlug, nalandaOwner, "Physics", nalandaTeacher, null);
+        Long maths = createCourse(nalandaSlug, nalandaOwner, "Maths", nalandaTeacher, null);
+        Long nalandaStudent = idFrom(registerStudent(nalandaSlug, nalandaOwner, "Nalanda Kid"), "$.id");
+        enrollStudent(nalandaSlug, nalandaOwner, nalandaStudent, physics);
+        Long paidInvoice = invoiceIds(nalandaSlug, nalandaOwner, nalandaStudent).get(0);
+        Long nalandaReceipt = idFrom(payInvoices(nalandaSlug, nalandaOwner, nalandaStudent, List.of(paidInvoice))
+                .andExpect(status().isCreated()), "$.id");
+        enrollStudent(nalandaSlug, nalandaOwner, nalandaStudent, maths);
+        Long unpaidInvoice = invoiceIds(nalandaSlug, nalandaOwner, nalandaStudent).stream()
+                .filter(id -> !id.equals(paidInvoice)).findFirst().orElseThrow();
+        Long royalStudent = idFrom(registerStudent(royalSlug, royalOwner, "Royal Kid"), "$.id");
+        YearMonth month = YearMonth.now(ZoneId.of("Asia/Colombo"));
+
+        getAs(royalSlug, royalOwner, "/api/invoices?month=" + month).andExpect(jsonPath("$.totalItems").value(0));
+        getAs(royalSlug, royalOwner, "/api/invoices/summary?month=" + month)
+                .andExpect(jsonPath("$.length()").value(0));
+        getAs(royalSlug, royalOwner, "/api/students/" + nalandaStudent + "/invoices")
+                .andExpect(status().isNotFound());
+        getAs(royalSlug, royalOwner, "/api/payments/" + nalandaReceipt).andExpect(status().isNotFound());
+        putAs(royalSlug, royalOwner, "/api/invoices/" + unpaidInvoice + "/waive", Map.of("reason", "x"))
+                .andExpect(status().isNotFound());
+        payInvoices(royalSlug, royalOwner, nalandaStudent, List.of(unpaidInvoice)).andExpect(status().isNotFound());
+        payInvoices(royalSlug, royalOwner, royalStudent, List.of(unpaidInvoice)).andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void receiptsAreNumberedAndInvoicesGeneratedPerInstitute() throws Exception {
+        YearMonth nextMonth = YearMonth.now(ZoneId.of("Asia/Colombo")).plusMonths(1);
+        for (Institute institute : List.of(royal, nalanda)) {
+            String slug = institute.getSlug();
+            Cookie owner = login(slug, ownerEmail(slug), PASSWORD);
+            Long teacher = createUser(institute, Role.TEACHER, "fees-teacher@x.test");
+            Long course = createCourse(slug, owner, "Physics", teacher, null);
+            Long student = idFrom(registerStudent(slug, owner, "Kid"), "$.id");
+            enrollStudent(slug, owner, student, course);
+            payInvoices(slug, owner, student, invoiceIds(slug, owner, student))
+                    .andExpect(jsonPath("$.receiptNo").value("R000001"));
+        }
+
+        postAs(royalSlug, login(royalSlug, ownerEmail(royalSlug), PASSWORD), "/api/invoices/generate",
+                Map.of("month", nextMonth.toString())).andExpect(jsonPath("$.created").value(1));
+        getAs(nalandaSlug, login(nalandaSlug, ownerEmail(nalandaSlug), PASSWORD), "/api/invoices?month=" + nextMonth)
+                .andExpect(jsonPath("$.totalItems").value(0));
+    }
+
+    @Test
+    void anotherInstitutesAuditLogIsInvisible() throws Exception {
+        Cookie nalandaOwner = login(nalandaSlug, ownerEmail(nalandaSlug), PASSWORD);
+        Long nalandaStaff = createUser(nalanda, Role.STAFF, "staff2@nalanda.test");
+        putAs(nalandaSlug, nalandaOwner, "/api/users/" + nalandaStaff + "/active", Map.of("active", false));
+
+        getAs(nalandaSlug, nalandaOwner, "/api/audit-log").andExpect(jsonPath("$.totalItems").value(1));
+        getAs(royalSlug, login(royalSlug, ownerEmail(royalSlug), PASSWORD), "/api/audit-log")
+                .andExpect(jsonPath("$.totalItems").value(0));
     }
 }

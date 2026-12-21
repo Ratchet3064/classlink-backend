@@ -42,6 +42,10 @@ public class Institute {
     @Column(name = "next_student_no", nullable = false)
     private int nextStudentNo = 1;
 
+    /** The number the next receipt gets. Only changed through takeNextReceiptNo(). */
+    @Column(name = "next_receipt_no", nullable = false)
+    private int nextReceiptNo = 1;
+
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;
@@ -62,6 +66,11 @@ public class Institute {
      */
     public int takeNextStudentNo() {
         return nextStudentNo++;
+    }
+
+    /** Like takeNextStudentNo(), for receipts. The same lock is needed. */
+    public int takeNextReceiptNo() {
+        return nextReceiptNo++;
     }
 
     public Long getId() {

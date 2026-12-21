@@ -50,6 +50,12 @@ Inside a feature package:
   With no institute, `TenantIdResolver` returns `0`, so tenant queries return nothing.
   A Hibernate session keeps the tenant it opened with: to act for another institute, use
   `TenantContext.runAs(id, ...)` around a **new** transaction (see `InstituteService.signUp`).
+- **Jobs for every institute:** `@Scheduled` method that loops over `findByActiveTrue()` and calls a
+  `@Transactional` service inside `TenantContext.runAs(id, ...)`, with try/catch + log per institute.
+  Set `zone = "Asia/Colombo"`. Make it safe to repeat. See `fee/FeeScheduler`; test it by building
+  it with a fixed `Clock` (`FeeSchedulerTest`).
+- **Locking:** running numbers and anything two counters could do at once call
+  `InstituteService.lockCurrent()` **first** in the transaction, before reading the rows they change.
 - **Security:** every controller method has `@PreAuthorize` (`permitAll()` for public ones, which
   are also listed in `SecurityConfig`). Passwords: BCrypt. Auth: JWT in the `CL_SESSION` httpOnly
   cookie; `JwtAuthFilter` reloads the user each request. Get the user with
@@ -76,7 +82,8 @@ Inside a feature package:
   `host("royal.localhost")` to pick the institute, `xsrf()` for POST/PUT/DELETE,
   `createInstitute(uniqueSlug("x"))` for data, `createUser(institute, role, email)`,
   `login(slug, emailOrStudentCode, password)` for a session cookie, and `getAs/postAs/putAs/deleteAs`
-  plus `createHall`, `createCourse`, `registerStudent` for requests. Test institutes have student
+  plus `createHall`, `createCourse`, `registerStudent`, `enrollStudent`, `invoiceIds`, `payInvoices`
+  for requests. Test institutes have student
   code prefix `TS`, so their first student is `TS-00001`.
   Do NOT use Spring's `csrf()` test helper: it replaces the real CSRF repository for the whole run.
 

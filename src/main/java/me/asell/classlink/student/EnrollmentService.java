@@ -10,6 +10,7 @@ import me.asell.classlink.common.NotFoundException;
 import me.asell.classlink.course.Course;
 import me.asell.classlink.course.CourseRepository;
 import me.asell.classlink.course.CourseService;
+import me.asell.classlink.fee.InvoiceService;
 import me.asell.classlink.student.dto.CourseStudentResponse;
 import me.asell.classlink.student.dto.EnrollmentResponse;
 import org.springframework.stereotype.Service;
@@ -22,18 +23,24 @@ public class EnrollmentService {
     private final StudentRepository studentRepository;
     private final CourseRepository courseRepository;
     private final CourseService courseService;
+    private final InvoiceService invoiceService;
     private final Clock clock;
 
     public EnrollmentService(EnrollmentRepository enrollmentRepository, StudentRepository studentRepository,
-                             CourseRepository courseRepository, CourseService courseService, Clock clock) {
+                             CourseRepository courseRepository, CourseService courseService,
+                             InvoiceService invoiceService, Clock clock) {
         this.enrollmentRepository = enrollmentRepository;
         this.studentRepository = studentRepository;
         this.courseRepository = courseRepository;
         this.courseService = courseService;
+        this.invoiceService = invoiceService;
         this.clock = clock;
     }
 
-    /** Enrol a student in a class. If they left the class before, they simply rejoin it. */
+    /**
+     * Enrol a student in a class. If they left the class before, they simply rejoin it.
+     * Also creates this month's fee invoice, unless there already is one.
+     */
     @Transactional
     public EnrollmentResponse enroll(Long studentId, Long courseId) {
         Student student = studentRepository.findById(studentId)
@@ -52,6 +59,7 @@ public class EnrollmentService {
         } else {
             enrollment.rejoin(today);
         }
+        invoiceService.createForEnrollment(enrollment);
         return EnrollmentResponse.of(enrollment);
     }
 
