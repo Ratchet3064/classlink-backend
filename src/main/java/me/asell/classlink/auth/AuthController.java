@@ -47,7 +47,7 @@ public class AuthController {
     @PostMapping("/login")
     @PreAuthorize("permitAll()")
     public ResponseEntity<MeResponse> login(@Valid @RequestBody LoginRequest request) {
-        AppUser user = authService.login(request.email(), request.password());
+        AppUser user = authService.login(request.login(), request.password());
         String token = jwtService.createToken(user);
         return ResponseEntity.ok()
                 .header(HttpHeaders.SET_COOKIE, authCookies.create(token).toString())
