@@ -213,4 +213,24 @@ public abstract class IntegrationTest {
     protected static Map<String, Object> studentDetails(String fullName) {
         return Map.of("fullName", fullName, "grade", 12, "examYear", 2027, "school", "Royal College");
     }
+
+    /** Enrols the student (which also creates this month's invoice). Returns the enrolment's id. */
+    protected Long enrollStudent(String slug, Cookie session, Long studentId, Long courseId) throws Exception {
+        return idFrom(postAs(slug, session, "/api/students/" + studentId + "/enrollments",
+                Map.of("courseId", courseId)).andExpect(status().isCreated()), "$.id");
+    }
+
+    /** Ids of all the student's invoices, newest month first. */
+    protected List<Long> invoiceIds(String slug, Cookie session, Long studentId) throws Exception {
+        String json = getAs(slug, session, "/api/students/" + studentId + "/invoices")
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        List<Number> ids = JsonPath.read(json, "$[*].id");
+        return ids.stream().map(Number::longValue).toList();
+    }
+
+    protected ResultActions payInvoices(String slug, Cookie session, Long studentId, List<Long> invoiceIds)
+            throws Exception {
+        return postAs(slug, session, "/api/payments",
+                Map.of("studentId", studentId, "invoiceIds", invoiceIds, "method", "CASH"));
+    }
 }
