@@ -1,0 +1,43 @@
+package me.asell.classlink.attendance;
+
+import java.util.Collection;
+import java.util.List;
+import java.util.Optional;
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+
+/** Tenant-filtered like every repository. */
+public interface AttendanceRepository extends JpaRepository<Attendance, Long> {
+
+    Optional<Attendance> findBySessionIdAndStudentId(Long sessionId, Long studentId);
+
+    boolean existsBySessionId(Long sessionId);
+
+    @Query("select a from Attendance a join fetch a.student where a.session.id = :sessionId")
+    List<Attendance> findBySessionWithStudent(@Param("sessionId") Long sessionId);
+
+    /** Everything about these students, newest session first. */
+    @Query("""
+            select a from Attendance a join fetch a.student st join fetch a.session s join fetch s.course c
+            where st.id in :studentIds
+            order by st.fullName, st.id, c.name, c.id, s.date desc, s.startTime desc
+            """)
+    List<Attendance> findHistory(@Param("studentIds") Collection<Long> studentIds);
+
+    /** Number of students per session and status. */
+    @Query("""
+            select a.session.id as sessionId, a.status as status, count(a) as students
+            from Attendance a where a.session.id in :sessionIds
+            group by a.session.id, a.status
+            """)
+    List<SessionCount> countBySession(@Param("sessionIds") Collection<Long> sessionIds);
+
+    interface SessionCount {
+        Long getSessionId();
+
+        AttendanceStatus getStatus();
+
+        long getStudents();
+    }
+}

@@ -7,6 +7,7 @@ import me.asell.classlink.common.NotFoundException;
 import me.asell.classlink.course.dto.CourseRequest;
 import me.asell.classlink.course.dto.CourseResponse;
 import me.asell.classlink.course.dto.ScheduleSlot;
+import me.asell.classlink.tenant.InstituteService;
 import me.asell.classlink.user.AppUser;
 import me.asell.classlink.user.Role;
 import me.asell.classlink.user.UserRepository;
@@ -20,12 +21,17 @@ public class CourseService {
     private final CourseRepository courseRepository;
     private final HallRepository hallRepository;
     private final UserRepository userRepository;
+    private final SessionGenerator sessionGenerator;
+    private final InstituteService instituteService;
 
     public CourseService(CourseRepository courseRepository, HallRepository hallRepository,
-                         UserRepository userRepository) {
+                         UserRepository userRepository, SessionGenerator sessionGenerator,
+                         InstituteService instituteService) {
         this.courseRepository = courseRepository;
         this.hallRepository = hallRepository;
         this.userRepository = userRepository;
+        this.sessionGenerator = sessionGenerator;
+        this.instituteService = instituteService;
     }
 
     // Public methods return DTOs, built inside the transaction: teacher, hall and timetable are
@@ -57,30 +63,40 @@ public class CourseService {
         return course;
     }
 
+    // Saving a class also updates its coming sessions. The institute lock comes first, so that the
+    // nightly job or another save can't create the same session at the same moment.
+
     @Transactional
     public CourseResponse create(CourseRequest request) {
         validateSchedule(request.schedule());
+        instituteService.lockCurrent();
         Course course = new Course(request.name().trim(), request.subject().trim(), request.grade(),
                 findTeacher(request.teacherId()), findHall(request.hallId()), request.monthlyFee());
         course.replaceSchedule(request.schedule());
-        return CourseResponse.of(courseRepository.save(course));
+        courseRepository.save(course);
+        sessionGenerator.syncCourse(course);
+        return CourseResponse.of(course);
     }
 
     @Transactional
     public CourseResponse update(Long id, CourseRequest request) {
         validateSchedule(request.schedule());
+        instituteService.lockCurrent();
         Course course = courseRepository.findById(id).orElseThrow(() -> new NotFoundException("Class not found"));
         course.change(request.name().trim(), request.subject().trim(), request.grade(),
                 findTeacher(request.teacherId()), findHall(request.hallId()), request.monthlyFee());
         course.replaceSchedule(request.schedule());
+        sessionGenerator.syncCourse(course);
         return CourseResponse.of(course);
     }
 
-    /** Classes are never deleted (fees and attendance will point at them); they are deactivated. */
+    /** Classes are never deleted (fees and attendance point at them); they are deactivated. */
     @Transactional
     public CourseResponse setActive(Long id, boolean active) {
+        instituteService.lockCurrent();
         Course course = courseRepository.findById(id).orElseThrow(() -> new NotFoundException("Class not found"));
         course.setActive(active);
+        sessionGenerator.syncCourse(course);
         return CourseResponse.of(course);
     }
 
