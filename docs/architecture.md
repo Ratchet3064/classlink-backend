@@ -154,7 +154,7 @@ ai_draft -> student / paper
 
 | Table | Key columns | Constraints |
 |---|---|---|
-| `institute` | id, slug, name, address, phone, show_rank, student_code_prefix, next_student_no, created_at | UNIQUE(slug). Not tenant-scoped |
+| `institute` | id, slug, name, address, phone, show_rank, student_code_prefix, next_student_no, next_receipt_no, created_at | UNIQUE(slug). Not tenant-scoped |
 | `app_user` | id, institute_id, email (NULL for a student login without email), password_hash, full_name, phone, role, active, created_at | UNIQUE(institute_id, email) |
 | `student` | id, institute_id, user_id, parent_user_id, student_code, full_name, grade, exam_year, school, phone, active | UNIQUE(institute_id, student_code), UNIQUE(user_id) |
 | `hall` | id, institute_id, name, capacity | |
@@ -183,6 +183,30 @@ for each other and never get the same number; a failed registration rolls the co
 The **audit log** was planned for `feat/fees` but is built in `feat/classes-students`, because
 deactivating a user (this milestone) must already be audited.
 
+**Invoices** (`InvoiceService`): one per student, class and month. `month` is stored as `'2026-12'`.
+- Three things create them: the nightly job, enrolling a student (this month's invoice, full fee),
+  and the "Create invoices" button (at most one month ahead). All are safe to repeat: only missing
+  invoices are created, and UNIQUE(student_id, course_id, month) is the safety net.
+- Only active enrolments of active students in active classes get one. Free classes (fee 0) and
+  months before the student joined are skipped.
+- `amount` is a copy of the class fee, so changing the fee later doesn't change old invoices.
+- **Overdue** means still UNPAID after the 10th of its month (`FeeRules.DUE_DAY`). It is calculated,
+  not stored.
+- Status goes UNPAID -> PAID or UNPAID -> WAIVED, never back. Waiving needs a reason and is audited.
+
+**Payments** (`PaymentService`): one payment is one receipt and pays one or more whole invoices of
+one student. Receipt numbers (`R000042`) count up per institute, from `institute.next_receipt_no`.
+
+**One lock for fees and student codes:** creating a month's invoices, paying and waiving first lock
+the institute's row (`InstituteService.lockCurrent()`, `SELECT ... FOR UPDATE`). They therefore run
+one at a time per institute: two counters can't take money for the same invoice, and two receipts
+can't get the same number. Institutes don't wait for each other.
+
+**Nightly job** (`FeeScheduler`, 00:15 Sri Lankan time): for each active institute,
+`TenantContext.runAs(id, ...)` creates the current month's missing invoices in its own transaction.
+It runs every night, not only on the 1st, so a night when the server was down is caught up the next
+night. One institute failing is logged and doesn't stop the others.
+
 The at-risk score is **not stored**: `RiskScoreService` calculates it from attendance, invoices
 and marks when needed.
 
@@ -196,20 +220,20 @@ Package `me.asell.classlink`, organised **by feature**:
 ```
 me.asell.classlink
 ├── ClassLinkApplication
-├── config/        SecurityConfig, JpaConfig, ClockConfig
+├── config/        SecurityConfig, JpaConfig, ClockConfig, SchedulingConfig
 ├── common/        TenantScopedEntity, ApiError, GlobalExceptionHandler, exceptions
 ├── tenant/        TenantContext, TenantFilter, TenantIdResolver, Institute, InstituteController
 ├── auth/          JwtService, JwtAuthFilter, AuthController, AuthService, CurrentUser
 ├── user/          AppUser, Role, UserRepository, UserService, UserController
 ├── student/       Student, StudentCodeService, Enrollment, TimetableService, StudentController
 ├── course/        Course, Hall, CourseSchedule, CourseController (CourseSession from feat/attendance)
-├── fee/
+├── fee/           FeeInvoice, Payment, InvoiceService, PaymentService, FeeRules, FeeScheduler, MyFeesService
 ├── attendance/
 ├── exam/          Paper, Mark
 ├── material/
 ├── notification/
 ├── report/
-├── audit/         AuditLog, AuditService
+├── audit/         AuditLog, AuditService, AuditLogController (owner's page)
 ├── ai/            ClaudeClient, RiskScoreService, AiDraft, AiDraftService, AiController
 └── health/        HealthController
 ```

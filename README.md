@@ -44,6 +44,10 @@ Then run the frontend (`npm run dev` in classlink-frontend):
 4. As staff: register a student with a parent account (Students), enrol them in the class, and
    print the student card. Then log in as the student with their code (`RC-00001`), and as the
    parent with their email, and look at Timetable.
+5. Enrolling created this month's invoice. As staff open Collect fees, type `RC-00001` and press
+   Enter (a USB QR scanner does the same), take the payment and print the receipt. Fees shows who
+   has and hasn't paid; waive an invoice there, then find it in the owner's Audit log. The parent
+   sees the result under My fees.
 
 ## How multi-tenancy works
 
@@ -68,6 +72,18 @@ can't see or use another's students, classes, halls, teachers or parents.
   parent each have their own login (`app_user` row). A parent can be linked to several students.
 - **Registering** a student, their parent and the student's login is one transaction: if anything
   fails (e.g. the parent's email is taken), nothing is saved and no code is used up.
+
+## Fees
+
+- **Invoices** are created every night for the current month (`FeeScheduler`), when a student is
+  enrolled, and by a button. Repeating any of these never creates duplicates.
+- **Paying** marks one or more invoices of one student as PAID and gives them one receipt with the
+  next number of that institute. The institute's row is locked first, so two counters can't take
+  money for the same invoice.
+- **Overdue** = still unpaid after the 10th of the month. **Waiving** needs a reason and is written
+  to the audit log.
+
+Details: [`docs/architecture.md`](docs/architecture.md), section 5.
 
 ## API so far
 
@@ -104,6 +120,15 @@ can't see or use another's students, classes, halls, teachers or parents.
 | POST | `/api/students/{id}/enrollments` | OWNER, STAFF | enrol in a class (rejoins if they had left) |
 | PUT | `/api/enrollments/{id}/leave` | OWNER, STAFF | mark as left the class |
 | GET | `/api/timetable` | TEACHER, STUDENT, PARENT | the user's own weekly classes |
+| POST | `/api/invoices/generate` | OWNER, STAFF | create the missing invoices of a month (`{"month": "2026-12"}`) |
+| GET | `/api/invoices?month=&courseId=&status=&q=&page=` | OWNER, STAFF | who has paid and who hasn't, 50 per page |
+| GET | `/api/invoices/summary?month=` | OWNER, STAFF | expected, paid, waived and unpaid per class |
+| PUT | `/api/invoices/{id}/waive` | OWNER, STAFF | waive an unpaid invoice with a reason (audited) |
+| GET | `/api/students/{id}/invoices` | OWNER, STAFF | a student's fee history |
+| POST | `/api/payments` | OWNER, STAFF | pay invoices of one student, returns the receipt |
+| GET | `/api/payments/{id}` | OWNER, STAFF | a receipt, to print again |
+| GET | `/api/fees/mine` | STUDENT, PARENT | own fees, or each child's |
+| GET | `/api/audit-log?page=` | OWNER | who changed what and why, 50 per page |
 
 Errors are always JSON: `{"status": 400, "message": "...", "fieldErrors": {...}}`.
 POST/PUT/DELETE need the CSRF header `X-XSRF-TOKEN` (value of the `XSRF-TOKEN` cookie).
@@ -121,7 +146,7 @@ Integration tests start a real MySQL with Testcontainers (skipped if Docker is n
 ```
 src/main/java/me/asell/classlink/
   ClassLinkApplication.java
-  config/     SecurityConfig (CSRF, URL rules, JWT filter), JpaConfig, ClockConfig
+  config/     SecurityConfig (CSRF, URL rules, JWT filter), JpaConfig, ClockConfig, SchedulingConfig
   common/     TenantScopedEntity, ApiError, GlobalExceptionHandler, exceptions
   tenant/     TenantFilter, TenantContext, TenantIdResolver, HostParser, Institute, sign-up
   auth/       JwtService, JwtAuthFilter, AuthCookies, AuthService, AuthController
@@ -129,10 +154,11 @@ src/main/java/me/asell/classlink/
   audit/      AuditLog, AuditService (who changed what, insert-only)
   course/     Hall, Course (a "Class" in the UI), CourseSchedule (weekly timetable)
   student/    Student, StudentCodeService, Enrollment, TimetableService, StudentController
+  fee/        FeeInvoice, Payment, InvoiceService, PaymentService, FeeScheduler (nightly job)
   health/     HealthController
 src/main/resources/
   application.yml
-  db/migration/                 Flyway migrations (V1__auth_tenancy.sql, V2__classes_students.sql)
+  db/migration/                 Flyway migrations (V1__auth_tenancy.sql, V2__classes_students.sql, ...)
 src/test/java/.../support/IntegrationTest.java   shared Testcontainers MySQL + helpers
 infra/
   docker-compose.yml            MySQL + backend (local dev uses only MySQL)
