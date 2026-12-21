@@ -47,7 +47,8 @@ different institutes as separate accounts.
 - F1. A new institute signs up on `class.asell.me` with a name, a slug (its subdomain) and the
   owner's details. The slug must be unique, lowercase letters/digits/hyphens, and not reserved
   (`www`, `api`, `admin`, `app`, ...).
-- F2. Users log in on their institute's subdomain with email and password.
+- F2. Users log in on their institute's subdomain with email and password. Students log in
+  with their student code instead of an email.
 - F3. A login for institute A can never be used on institute B's subdomain (HTTP 403).
 - F4. Logout, "who am I", change password.
 
@@ -58,8 +59,8 @@ different institutes as separate accounts.
 - F7. OWNER manages staff and teacher accounts.
 - F8. STAFF register a student (name, grade, exam year, school, phone) and optionally a parent
   account. A parent account can be linked to several children (siblings).
-- F9. Each student gets a unique student code (e.g. `RY-00042`) and a printable card with a
-  QR code of that code.
+- F9. Each student gets a unique student code (e.g. `RC-00042`; the prefix is chosen by the owner
+  at sign-up) and a printable card with a QR code of that code.
 - F10. STAFF enrol a student in one or more classes, and can mark an enrolment as left.
 
 ### 4.3 Fees (`feat/fees`)
@@ -96,7 +97,7 @@ different institutes as separate accounts.
 ### 4.7 Reports (`feat/reports`)
 - F28. OWNER dashboard: income per class (per month), unpaid fees, attendance trends, results by class.
 
-### 4.8 Audit log (built in `feat/fees`, used from then on)
+### 4.8 Audit log (built in `feat/classes-students`, used from then on; the OWNER's view comes in `feat/fees`)
 - F29. Sensitive changes are recorded in `audit_log`: who, when, what entity, old and new value,
   reason. At minimum: fee waived, mark edited, session cancelled/moved, user role/active changed.
 - F30. OWNER can view the audit log. It is insert-only.

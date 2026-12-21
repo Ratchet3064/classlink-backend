@@ -34,6 +34,9 @@ Inside a feature package:
 - `Xxx.java`: JPA entity. Tenant entities extend `common.TenantScopedEntity`.
 - `XxxRepository.java`: Spring Data interface. Derived queries or JPQL only.
 - `XxxService.java`: business rules, `@Transactional`, ownership checks, audit calls.
+  `open-in-view` is off, so lazy relations can't load after the transaction: public service
+  methods that return data with relations build the **DTO inside the transaction** (see
+  `CourseService`, `StudentService`). Methods other services reuse may return entities.
 - `XxxController.java`: HTTP only (validate, call service, map to DTO). `@PreAuthorize` on every method.
 - `dto/`: Java `record`s for requests and responses. Never return entities from controllers.
 
@@ -56,7 +59,14 @@ Inside a feature package:
   Never edit a migration that has been merged to `main`. `ddl-auto` stays `validate`.
 - **Errors:** throw `NotFoundException`, `BadRequestException`, etc.; `GlobalExceptionHandler`
   turns them into `{ "status", "message" }` JSON (`ApiError`).
-- **Audit:** use `AuditService.record(...)` for fee waivers, mark edits, session changes, user changes.
+- **Audit:** use `AuditService.record(action, entityType, entityId, old, new, reason)` inside the
+  service's transaction for fee waivers, mark edits, session changes, user changes, e.g.
+  `auditService.record("USER_DEACTIVATED", "app_user", id, Map.of("active", true), Map.of("active", false), null)`.
+  The actor is taken from the logged-in user. `audit_log` is insert-only.
+- **Child lists** (e.g. a class's timetable) are replaced as a whole on save: the form sends
+  every row; the entity clears its list and adds the new rows (`orphanRemoval = true`).
+- **Ownership** checks live in services: a teacher only gets their own classes
+  (`CourseService.findVisible`), a parent only their own children (`TimetableService`).
 - **Money:** `BigDecimal` / `DECIMAL(10,2)`. **Dates:** `LocalDate` / `LocalTime`, zone Asia/Colombo.
   Inject `Clock` for "now" so tests can control time.
 - **Config:** all secrets via environment variables / `.env`. Add every new variable to `.env.example`.
@@ -64,7 +74,10 @@ Inside a feature package:
 - **Tests:** plain unit tests for pure logic; anything touching the DB or HTTP extends
   `support.IntegrationTest` (shared Testcontainers MySQL, MockMvc). Use its helpers:
   `host("royal.localhost")` to pick the institute, `xsrf()` for POST/PUT/DELETE,
-  `createInstitute(uniqueSlug("x"))` for data, `login(...)` for a session cookie.
+  `createInstitute(uniqueSlug("x"))` for data, `createUser(institute, role, email)`,
+  `login(slug, emailOrStudentCode, password)` for a session cookie, and `getAs/postAs/putAs/deleteAs`
+  plus `createHall`, `createCourse`, `registerStudent` for requests. Test institutes have student
+  code prefix `TS`, so their first student is `TS-00001`.
   Do NOT use Spring's `csrf()` test helper: it replaces the real CSRF repository for the whole run.
 
 ## Deployment
