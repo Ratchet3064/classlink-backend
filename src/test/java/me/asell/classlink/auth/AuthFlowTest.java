@@ -19,7 +19,7 @@ class AuthFlowTest extends IntegrationTest {
 
     private ResultActions signUp(String slug) throws Exception {
         String json = """
-                {"instituteName":"Royal Tuition","slug":"%s","ownerName":"Nimal Perera",
+                {"instituteName":"Royal Tuition","slug":"%s","studentCodePrefix":"RT","ownerName":"Nimal Perera",
                  "ownerEmail":"Nimal@Royal.lk","ownerPassword":"%s"}""".formatted(slug, PASSWORD);
         return mockMvc.perform(post("/api/platform/institutes").with(host("localhost")).with(xsrf())
                 .contentType(MediaType.APPLICATION_JSON).content(json));
@@ -28,7 +28,7 @@ class AuthFlowTest extends IntegrationTest {
     private ResultActions loginRequest(String slug, String email, String password) throws Exception {
         return mockMvc.perform(post("/api/auth/login").with(host(slug + ".localhost")).with(xsrf())
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"email\":\"%s\",\"password\":\"%s\"}".formatted(email, password)));
+                .content("{\"login\":\"%s\",\"password\":\"%s\"}".formatted(email, password)));
     }
 
     @Test
@@ -74,10 +74,10 @@ class AuthFlowTest extends IntegrationTest {
 
         loginRequest(slug, ownerEmail(slug), "wrong-password")
                 .andExpect(status().isUnauthorized())
-                .andExpect(jsonPath("$.message").value("Invalid email or password"));
+                .andExpect(jsonPath("$.message").value("Wrong email, student code or password"));
         loginRequest(slug, "nobody@nowhere.lk", PASSWORD)
                 .andExpect(status().isUnauthorized())
-                .andExpect(jsonPath("$.message").value("Invalid email or password"));
+                .andExpect(jsonPath("$.message").value("Wrong email, student code or password"));
     }
 
     @Test
@@ -100,7 +100,7 @@ class AuthFlowTest extends IntegrationTest {
 
         mockMvc.perform(post("/api/auth/login").with(host(slug + ".localhost"))
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"email\":\"%s\",\"password\":\"%s\"}".formatted(ownerEmail(slug), PASSWORD)))
+                        .content("{\"login\":\"%s\",\"password\":\"%s\"}".formatted(ownerEmail(slug), PASSWORD)))
                 .andExpect(status().isForbidden());
     }
 
@@ -113,7 +113,7 @@ class AuthFlowTest extends IntegrationTest {
                         .cookie(new Cookie("XSRF-TOKEN", "real-token"))
                         .header("X-XSRF-TOKEN", "guessed-token")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"email\":\"%s\",\"password\":\"%s\"}".formatted(ownerEmail(slug), PASSWORD)))
+                        .content("{\"login\":\"%s\",\"password\":\"%s\"}".formatted(ownerEmail(slug), PASSWORD)))
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.message").value("Security token missing or expired. Please reload the page."));
     }

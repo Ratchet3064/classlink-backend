@@ -1,16 +1,26 @@
 package me.asell.classlink.support;
 
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.jayway.jsonpath.JsonPath;
 import jakarta.servlet.http.Cookie;
 import java.util.Arrays;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import me.asell.classlink.auth.AuthCookies;
 import me.asell.classlink.tenant.Institute;
 import me.asell.classlink.tenant.InstituteService;
 import me.asell.classlink.tenant.TenantContext;
 import me.asell.classlink.tenant.dto.SignUpRequest;
+import me.asell.classlink.user.Role;
+import me.asell.classlink.user.UserService;
 import org.junit.jupiter.api.AfterEach;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -19,6 +29,8 @@ import org.springframework.boot.testcontainers.service.connection.ServiceConnect
 import org.springframework.http.MediaType;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import org.testcontainers.DockerClientFactory;
 import org.testcontainers.containers.MySQLContainer;
@@ -53,6 +65,12 @@ public abstract class IntegrationTest {
 
     @Autowired
     protected InstituteService instituteService;
+
+    @Autowired
+    protected UserService userService;
+
+    @Autowired
+    protected ObjectMapper objectMapper;
 
     @AfterEach
     void clearTenant() {
@@ -92,7 +110,7 @@ public abstract class IntegrationTest {
     /** Creates an institute with an OWNER account (email owner@<slug>.test, password PASSWORD). */
     protected Institute createInstitute(String slug) {
         return instituteService.signUp(new SignUpRequest(
-                "Institute " + slug, slug, "Owner of " + slug, ownerEmail(slug), PASSWORD));
+                "Institute " + slug, slug, "TS", "Owner of " + slug, ownerEmail(slug), PASSWORD));
     }
 
     protected static String ownerEmail(String slug) {
@@ -105,8 +123,94 @@ public abstract class IntegrationTest {
                         .with(host(slug + ".localhost"))
                         .with(xsrf())
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"email\":\"%s\",\"password\":\"%s\"}".formatted(email, password)))
+                        .content("{\"login\":\"%s\",\"password\":\"%s\"}".formatted(email, password)))
                 .andExpect(status().isOk())
                 .andReturn().getResponse().getCookie(AuthCookies.NAME);
+    }
+
+    /** Creates a user directly (no HTTP) in the given institute. Returns the user's id. */
+    protected Long createUser(Institute institute, Role role, String email) {
+        return TenantContext.runAs(institute.getId(),
+                () -> userService.createUser("User " + email, email, PASSWORD, role)).getId();
+    }
+
+    /** GET on the institute's subdomain with a login cookie (or null for none). */
+    protected ResultActions getAs(String slug, Cookie session, String path) throws Exception {
+        MockHttpServletRequestBuilder request = get(path).with(host(slug + ".localhost"));
+        if (session != null) {
+            request.cookie(session);
+        }
+        return mockMvc.perform(request);
+    }
+
+    /** POST a JSON body (any object or a JSON string) with a login cookie and the CSRF header. */
+    protected ResultActions postAs(String slug, Cookie session, String path, Object body) throws Exception {
+        return mockMvc.perform(withJson(post(path), slug, session, body));
+    }
+
+    protected ResultActions putAs(String slug, Cookie session, String path, Object body) throws Exception {
+        return mockMvc.perform(withJson(put(path), slug, session, body));
+    }
+
+    protected ResultActions deleteAs(String slug, Cookie session, String path) throws Exception {
+        return mockMvc.perform(withJson(delete(path), slug, session, null));
+    }
+
+    /** Reads a number from a JSON response, e.g. idFrom(result, "$.id"). */
+    protected static Long idFrom(ResultActions result, String jsonPath) throws Exception {
+        Number id = JsonPath.read(result.andReturn().getResponse().getContentAsString(), jsonPath);
+        return id.longValue();
+    }
+
+    private MockHttpServletRequestBuilder withJson(MockHttpServletRequestBuilder request, String slug,
+                                                   Cookie session, Object body) throws Exception {
+        request.with(host(slug + ".localhost")).with(xsrf());
+        if (session != null) {
+            request.cookie(session);
+        }
+        if (body != null) {
+            String json = body instanceof String text ? text : objectMapper.writeValueAsString(body);
+            request.contentType(MediaType.APPLICATION_JSON).content(json);
+        }
+        return request;
+    }
+
+    // ---- Test data through the real API (as the logged-in owner or staff member) ----
+
+    protected Long createHall(String slug, Cookie session, String name) throws Exception {
+        return idFrom(postAs(slug, session, "/api/halls", Map.of("name", name, "capacity", 100))
+                .andExpect(status().isCreated()), "$.id");
+    }
+
+    /** A class with one slot, Saturday 08:00-10:00, fee 2500. {@code hallId} may be null. */
+    protected Long createCourse(String slug, Cookie session, String name, Long teacherId, Long hallId)
+            throws Exception {
+        return idFrom(postAs(slug, session, "/api/courses", courseBody(name, teacherId, hallId))
+                .andExpect(status().isCreated()), "$.id");
+    }
+
+    protected static Map<String, Object> courseBody(String name, Long teacherId, Long hallId) {
+        Map<String, Object> body = new HashMap<>();
+        body.put("name", name);
+        body.put("subject", "Combined Maths");
+        body.put("grade", 12);
+        body.put("teacherId", teacherId);
+        body.put("hallId", hallId);
+        body.put("monthlyFee", 2500);
+        body.put("schedule", List.of(Map.of("dayOfWeek", "SATURDAY", "startTime", "08:00", "endTime", "10:00")));
+        return body;
+    }
+
+    /** Registers a student with no parent and no login. Returns the response, e.g. for $.id and $.studentCode. */
+    protected ResultActions registerStudent(String slug, Cookie session, String fullName) throws Exception {
+        return registerStudent(slug, session, Map.of("student", studentDetails(fullName)));
+    }
+
+    protected ResultActions registerStudent(String slug, Cookie session, Map<String, Object> body) throws Exception {
+        return postAs(slug, session, "/api/students", body).andExpect(status().isCreated());
+    }
+
+    protected static Map<String, Object> studentDetails(String fullName) {
+        return Map.of("fullName", fullName, "grade", 12, "examYear", 2027, "school", "Royal College");
     }
 }
