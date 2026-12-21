@@ -60,6 +60,12 @@ public class Enrollment extends TenantScopedEntity {
         this.leftOn = null;
     }
 
+    /** Should this student be at a session on this date? Used for the door, the list and closing. */
+    public boolean isExpectedOn(LocalDate date) {
+        return student.isActive() && !enrolledOn.isAfter(date)
+                && (status == EnrollmentStatus.ACTIVE || leftOn.isAfter(date));
+    }
+
     public Student getStudent() {
         return student;
     }

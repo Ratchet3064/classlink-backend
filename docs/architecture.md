@@ -160,11 +160,11 @@ ai_draft -> student / paper
 | `hall` | id, institute_id, name, capacity | |
 | `course` | id, institute_id, name, subject, grade, teacher_id, hall_id (nullable), monthly_fee, active | never deleted, only deactivated |
 | `course_schedule` | id, institute_id, course_id, day_of_week, start_time, end_time | |
-| `course_session` | id, institute_id, course_id, session_date, start_time, end_time, hall_id, status, note | status: SCHEDULED, CANCELLED, MOVED, CLOSED |
+| `course_session` | id, institute_id, course_id, session_date, start_time, end_time, hall_id, status, moved, note, scheduled_date, scheduled_start | UNIQUE(course_id, scheduled_date, scheduled_start); status: SCHEDULED, CANCELLED, CLOSED |
 | `enrollment` | id, institute_id, student_id, course_id, enrolled_on, left_on, status | UNIQUE(student_id, course_id); status: ACTIVE, LEFT (rejoining reuses the row) |
 | `fee_invoice` | id, institute_id, student_id, course_id, month, amount, status, waive_reason, payment_id | UNIQUE(student_id, course_id, month); status: UNPAID, PAID, WAIVED |
 | `payment` | id, institute_id, receipt_no, student_id, total, method, paid_at, received_by | UNIQUE(institute_id, receipt_no) |
-| `attendance` | id, institute_id, session_id, student_id, status, method, marked_at, marked_by | UNIQUE(session_id, student_id) |
+| `attendance` | id, institute_id, session_id, student_id, status, method, marked_at, marked_by (NULL = nightly job) | UNIQUE(session_id, student_id); status: PRESENT, ABSENT; method: DOOR, MANUAL, AUTO |
 | `paper` | id, institute_id, course_id, title, held_on, max_marks, created_by | |
 | `mark` | id, institute_id, paper_id, student_id, score, feedback | UNIQUE(paper_id, student_id) |
 | `material` | id, institute_id, course_id, title, file_path, uploaded_by, created_at | |
@@ -208,6 +208,41 @@ can't get the same number. Institutes don't wait for each other.
 It runs every night, not only on the 1st, so a night when the server was down is caught up the next
 night. One institute failing is logged and doesn't stop the others.
 
+**Sessions** (`SessionGenerator`, `SessionService`): a `course_session` is one lesson on a real date,
+made from the weekly timetable for the next 4 weeks (28 days).
+- Three things create them: the nightly job, saving a class, and the "Create sessions" button. All are
+  safe to repeat: only missing sessions are created.
+- `scheduled_date` and `scheduled_start` remember the timetable slot a session came from and never
+  change. When Saturday's session moves to Sunday, the slot "Saturday" is still taken, so the next run
+  doesn't create Saturday's session again.
+- **Changing a class's timetable, hall or active flag** updates its coming sessions
+  (`syncCourse`): matching ones get the new end time and hall, slots that are gone are deleted, new
+  ones are created. Sessions that have started, have marks, or were moved or cancelled are not touched.
+- **Cancel and move** need a reason and are audited. They are only possible while the session is
+  SCHEDULED and nobody is marked. A move must be to a time still to come, and to a hall that is free
+  then. (The weekly timetable itself is not checked for hall clashes.)
+- `moved` is a flag, not a status, because a moved session is later closed like any other.
+
+**Attendance** (`AttendanceService`): one row per session and student.
+- **Who is expected:** active students enrolled on or before the session's date who hadn't left by then
+  (`Enrollment.isExpectedOn`).
+- **Scanning** works only on the session's own day. The answer is `MARKED`, `ALREADY_MARKED`,
+  `NOT_ENROLLED` or `UNKNOWN_CODE`; the last two save nothing. Unpaid fees only give a warning, and
+  teachers don't get it because they have no access to fees.
+- **Closing** a session marks every expected student without a mark ABSENT (method AUTO).
+- Changing a mark **after** closing is a correction and is audited; before closing it is not.
+
+**Lock for one session:** scan, mark, close, cancel and move first lock the session's row
+(`SessionService.lockVisible`, `SELECT ... FOR UPDATE`). So a scan can't slip in while someone
+closes the session, and two door screens can't mark a student twice. Different sessions don't wait for
+each other. Moving also needs the institute lock (two moves must not take the same hall) and always
+takes it first: institute, then session. One fixed order means they can't block each other forever.
+
+**Nightly job** (`SessionScheduler`, 00:30, built like `FeeScheduler`): closes sessions before today
+that have at least one mark, then creates the missing sessions. A past session with **no** marks stays
+open and is shown as "Not marked": the door screen was probably not used, and closing it would report a
+whole class as absent.
+
 The at-risk score is **not stored**: `RiskScoreService` calculates it from attendance, invoices
 and marks when needed.
 
@@ -227,9 +262,9 @@ me.asell.classlink
 ├── auth/          JwtService, JwtAuthFilter, AuthController, AuthService, CurrentUser
 ├── user/          AppUser, Role, UserRepository, UserService, UserController
 ├── student/       Student, StudentCodeService, Enrollment, TimetableService, StudentController
-├── course/        Course, Hall, CourseSchedule, CourseController (CourseSession from feat/attendance)
+├── course/        Course, Hall, CourseSchedule, CourseController, CourseSession, SessionGenerator, SessionService
 ├── fee/           FeeInvoice, Payment, InvoiceService, PaymentService, FeeRules, FeeScheduler, MyFeesService
-├── attendance/
+├── attendance/    Attendance, AttendanceService, AttendanceQueryService, SessionScheduler
 ├── exam/          Paper, Mark
 ├── material/
 ├── notification/

@@ -11,10 +11,13 @@ public class HallService {
 
     private final HallRepository hallRepository;
     private final CourseRepository courseRepository;
+    private final CourseSessionRepository sessionRepository;
 
-    public HallService(HallRepository hallRepository, CourseRepository courseRepository) {
+    public HallService(HallRepository hallRepository, CourseRepository courseRepository,
+                       CourseSessionRepository sessionRepository) {
         this.hallRepository = hallRepository;
         this.courseRepository = courseRepository;
+        this.sessionRepository = sessionRepository;
     }
 
     @Transactional(readOnly = true)
@@ -34,12 +37,15 @@ public class HallService {
         return hall;
     }
 
-    /** A hall can only be deleted while no class uses it. */
+    /** A hall can only be deleted while no class uses it and no session was ever held (or moved) there. */
     @Transactional
     public void delete(Long id) {
         Hall hall = get(id);
         if (courseRepository.existsByHallId(id)) {
             throw new ConflictException("This hall is used by a class. Move those classes to another hall first.");
+        }
+        if (sessionRepository.existsByHallId(id)) {
+            throw new ConflictException("This hall has class sessions, so it can't be deleted.");
         }
         hallRepository.delete(hall);
     }

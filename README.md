@@ -48,6 +48,10 @@ Then run the frontend (`npm run dev` in classlink-frontend):
    Enter (a USB QR scanner does the same), take the payment and print the receipt. Fees shows who
    has and hasn't paid; waive an invoice there, then find it in the owner's Audit log. The parent
    sees the result under My fees.
+6. As staff open Sessions: every class has its sessions for the next 4 weeks. Open today's Door screen
+   and scan or type `RC-00001`, then close the session; whoever wasn't scanned is marked absent. Move
+   or cancel another session, and look at the student's Timetable and My attendance. (No session
+   today? Add a timetable slot for today to the class.)
 
 ## How multi-tenancy works
 
@@ -83,6 +87,17 @@ can't see or use another's students, classes, halls, teachers or parents.
 - **Overdue** = still unpaid after the 10th of the month or 7 days after the invoice date,
   whichever is later. **Waiving** needs a reason and is written
   to the audit log.
+
+## Sessions and attendance
+
+- **Sessions** are real dates made from the weekly timetable, 4 weeks ahead: every night
+  (`SessionScheduler`), when a class is saved, and by a button. Repeating never creates duplicates,
+  because each session remembers the timetable slot it came from, even after it is moved.
+- **Door screen:** the card's QR code marks the student present. Wrong cards save nothing; unpaid fees
+  only give a warning.
+- **Closing** a session marks everyone else absent. Forgotten sessions close themselves the next
+  night, unless nobody was marked at all.
+- **Cancelling, moving,** and correcting attendance after closing are written to the audit log.
 
 Details: [`docs/architecture.md`](docs/architecture.md), section 5.
 
@@ -129,6 +144,17 @@ Details: [`docs/architecture.md`](docs/architecture.md), section 5.
 | POST | `/api/payments` | OWNER, STAFF | pay invoices of one student, returns the receipt |
 | GET | `/api/payments/{id}` | OWNER, STAFF | a receipt, to print again |
 | GET | `/api/fees/mine` | STUDENT, PARENT | own fees, or each child's |
+| GET | `/api/sessions?date=&courseId=` | OWNER, STAFF, own TEACHER | one day's sessions, or all of one class |
+| GET | `/api/sessions/{id}` | OWNER, STAFF, own TEACHER | one session |
+| GET | `/api/sessions/upcoming` | TEACHER, STUDENT, PARENT | own next 2 weeks, with cancelled and moved sessions |
+| POST | `/api/sessions/generate` | OWNER, STAFF | create the missing sessions of the next 4 weeks |
+| PUT | `/api/sessions/{id}/cancel`, `/move` | OWNER, STAFF | cancel or move, with a reason (audited) |
+| POST | `/api/sessions/{id}/scan` | OWNER, STAFF, own TEACHER | door screen: `{"code": "RC-00001"}` |
+| GET | `/api/sessions/{id}/attendance` | OWNER, STAFF, own TEACHER | the session's attendance list |
+| PUT | `/api/sessions/{id}/attendance/{studentId}` | OWNER, STAFF, own TEACHER | mark by hand (audited once closed) |
+| PUT | `/api/sessions/{id}/close` | OWNER, STAFF, own TEACHER | close: everyone not marked becomes absent |
+| GET | `/api/students/{id}/attendance` | OWNER, STAFF | a student's attendance per class |
+| GET | `/api/attendance/mine` | STUDENT, PARENT | own attendance, or each child's |
 | GET | `/api/audit-log?page=` | OWNER | who changed what and why, 50 per page |
 
 Errors are always JSON: `{"status": 400, "message": "...", "fieldErrors": {...}}`.
@@ -153,9 +179,10 @@ src/main/java/me/asell/classlink/
   auth/       JwtService, JwtAuthFilter, AuthCookies, AuthService, AuthController
   user/       AppUser, Role, UserService, UserController (staff accounts, reset password)
   audit/      AuditLog, AuditService (who changed what, insert-only)
-  course/     Hall, Course (a "Class" in the UI), CourseSchedule (weekly timetable)
+  course/     Hall, Course (a "Class" in the UI), CourseSchedule (weekly timetable), CourseSession (real dates)
   student/    Student, StudentCodeService, Enrollment, TimetableService, StudentController
   fee/        FeeInvoice, Payment, InvoiceService, PaymentService, FeeScheduler (nightly job)
+  attendance/ Attendance, AttendanceService (scan, mark, close), SessionScheduler (nightly job)
   health/     HealthController
 src/main/resources/
   application.yml

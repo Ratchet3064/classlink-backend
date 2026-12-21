@@ -81,6 +81,19 @@ public class InvoiceService {
                 enrollment.getStudent(), enrollment.getCourse(), month, LocalDateTime.now(clock)));
     }
 
+    /** Whether the student owes anything for this month or earlier. Next month's invoice doesn't count yet. */
+    @Transactional(readOnly = true)
+    public FeeStatus feeStatus(Long studentId) {
+        LocalDate today = LocalDate.now(clock);
+        List<FeeInvoice> unpaid = invoiceRepository.findByStudentIdOrderByMonthDescIdAsc(studentId).stream()
+                .filter(i -> i.getStatus() == InvoiceStatus.UNPAID && !i.getMonth().isAfter(YearMonth.from(today)))
+                .toList();
+        if (unpaid.isEmpty()) {
+            return FeeStatus.NONE;
+        }
+        return unpaid.stream().anyMatch(i -> FeeRules.isOverdue(i, today)) ? FeeStatus.OVERDUE : FeeStatus.UNPAID;
+    }
+
     /** The institute gives up this fee. Needs a reason and is written to the audit log. */
     @Transactional
     public InvoiceResponse waive(Long id, String reason) {
