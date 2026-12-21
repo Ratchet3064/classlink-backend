@@ -9,6 +9,8 @@ import me.asell.classlink.tenant.dto.SlugCheckResponse;
 import me.asell.classlink.user.Role;
 import me.asell.classlink.user.UserService;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 
 @Service
 public class InstituteService {
@@ -65,6 +67,17 @@ public class InstituteService {
             throw e;
         }
         return institute;
+    }
+
+    /**
+     * Locks the current institute's row until the caller's transaction ends, so work that must not
+     * overlap (creating invoices, taking payments, waiving) runs one at a time per institute.
+     * Call it FIRST in the transaction: data read afterwards then includes what others just saved.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public Institute lockCurrent() {
+        return instituteRepository.findByIdForUpdate(TenantContext.get())
+                .orElseThrow(() -> new NotFoundException("Institute not found"));
     }
 
     public Institute getCurrent() {
