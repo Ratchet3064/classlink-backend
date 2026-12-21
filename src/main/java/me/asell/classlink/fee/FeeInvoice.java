@@ -15,7 +15,6 @@ import java.time.YearMonth;
 import me.asell.classlink.common.TenantScopedEntity;
 import me.asell.classlink.course.Course;
 import me.asell.classlink.student.Student;
-import org.hibernate.annotations.CreationTimestamp;
 
 /**
  * What one student owes for one class for one month. Starts UNPAID and ends PAID or WAIVED.
@@ -52,7 +51,7 @@ public class FeeInvoice extends TenantScopedEntity {
     @Column(name = "waive_reason")
     private String waiveReason;
 
-    @CreationTimestamp
+    /** The invoice date. Comes from the app's Clock, because the due date depends on it. */
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;
 
@@ -60,11 +59,12 @@ public class FeeInvoice extends TenantScopedEntity {
         // for JPA
     }
 
-    public FeeInvoice(Student student, Course course, YearMonth month) {
+    public FeeInvoice(Student student, Course course, YearMonth month, LocalDateTime createdAt) {
         this.student = student;
         this.course = course;
         this.month = month;
         this.amount = course.getMonthlyFee();
+        this.createdAt = createdAt;
     }
 
     public void markPaid(Payment payment) {

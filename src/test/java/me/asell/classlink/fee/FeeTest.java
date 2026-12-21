@@ -7,6 +7,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import jakarta.servlet.http.Cookie;
 import java.time.Clock;
+import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -17,16 +18,21 @@ import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
+import me.asell.classlink.audit.AuditService;
 import me.asell.classlink.auth.CurrentUser;
 import me.asell.classlink.common.ConflictException;
+import me.asell.classlink.student.EnrollmentRepository;
+import me.asell.classlink.student.StudentRepository;
 import me.asell.classlink.support.IntegrationTest;
 import me.asell.classlink.tenant.Institute;
+import me.asell.classlink.tenant.InstituteService;
 import me.asell.classlink.tenant.TenantContext;
 import me.asell.classlink.user.Role;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /** Monthly invoices, payments with receipts, waivers and the audit log page. */
 class FeeTest extends IntegrationTest {
@@ -36,6 +42,24 @@ class FeeTest extends IntegrationTest {
 
     @Autowired
     Clock clock;
+
+    @Autowired
+    FeeInvoiceRepository invoiceRepository;
+
+    @Autowired
+    StudentRepository studentRepository;
+
+    @Autowired
+    EnrollmentRepository enrollmentRepository;
+
+    @Autowired
+    InstituteService instituteService;
+
+    @Autowired
+    AuditService auditService;
+
+    @Autowired
+    TransactionTemplate transactionTemplate;
 
     String slug;
     Institute institute;
@@ -122,6 +146,23 @@ class FeeTest extends IntegrationTest {
                 .andExpect(jsonPath("$[0].month").value(nextMonth.toString())) // newest first
                 .andExpect(jsonPath("$[0].amount").value(3000.0))
                 .andExpect(jsonPath("$[1].amount").value(2500.0));
+    }
+
+    @Test
+    void aStudentWhoJoinsOnThe25thIsNotOverdueForSevenDays() throws Exception {
+        Long student = newStudent("Late Joiner");
+        enroll(student, physics); // this month's invoice; below, the same student joins on the 25th of next month
+        LocalDate joined = nextMonth.atDay(25);
+
+        TenantContext.runAs(institute.getId(), () -> transactionTemplate.execute(tx -> {
+            invoicesOn(joined).createForEnrollment(
+                    enrollmentRepository.findByStudentIdAndCourseId(student, physics).orElseThrow());
+            return null;
+        }));
+
+        assertThat(isNextMonthOverdue(student, joined)).isFalse();
+        assertThat(isNextMonthOverdue(student, joined.plusDays(7))).isFalse();
+        assertThat(isNextMonthOverdue(student, joined.plusDays(8))).isTrue();
     }
 
     // ---- Paying ----
@@ -301,6 +342,18 @@ class FeeTest extends IntegrationTest {
     }
 
     // ---- Helpers ----
+
+    /** The invoice service as it behaves on the given day. */
+    private InvoiceService invoicesOn(LocalDate day) {
+        Clock thatDay = Clock.fixed(day.atTime(9, 0).atZone(clock.getZone()).toInstant(), clock.getZone());
+        return new InvoiceService(invoiceRepository, studentRepository, instituteService, auditService, thatDay);
+    }
+
+    private boolean isNextMonthOverdue(Long studentId, LocalDate today) {
+        return TenantContext.runAs(institute.getId(), () -> transactionTemplate.execute(tx ->
+                invoicesOn(today).forStudent(studentId).stream()
+                        .filter(i -> i.month().equals(nextMonth)).findFirst().orElseThrow().overdue()));
+    }
 
     private Long newStudent(String name) throws Exception {
         return idFrom(registerStudent(slug, staff, name), "$.id");

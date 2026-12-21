@@ -190,8 +190,9 @@ deactivating a user (this milestone) must already be audited.
 - Only active enrolments of active students in active classes get one. Free classes (fee 0) and
   months before the student joined are skipped.
 - `amount` is a copy of the class fee, so changing the fee later doesn't change old invoices.
-- **Overdue** means still UNPAID after the 10th of its month (`FeeRules.DUE_DAY`). It is calculated,
-  not stored.
+- **Overdue** means still UNPAID after the due date: the 10th of the invoice's month, or 7 days after
+  the invoice date (`created_at`), whichever is later (`FeeRules`). So a student who joins on the 25th
+  of December has until 1 January. It is calculated, not stored.
 - Status goes UNPAID -> PAID or UNPAID -> WAIVED, never back. Waiving needs a reason and is audited.
 
 **Payments** (`PaymentService`): one payment is one receipt and pays one or more whole invoices of

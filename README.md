@@ -80,7 +80,8 @@ can't see or use another's students, classes, halls, teachers or parents.
 - **Paying** marks one or more invoices of one student as PAID and gives them one receipt with the
   next number of that institute. The institute's row is locked first, so two counters can't take
   money for the same invoice.
-- **Overdue** = still unpaid after the 10th of the month. **Waiving** needs a reason and is written
+- **Overdue** = still unpaid after the 10th of the month or 7 days after the invoice date,
+  whichever is later. **Waiving** needs a reason and is written
   to the audit log.
 
 Details: [`docs/architecture.md`](docs/architecture.md), section 5.

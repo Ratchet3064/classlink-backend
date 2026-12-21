@@ -3,6 +3,7 @@ package me.asell.classlink.fee;
 import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.YearMonth;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -54,9 +55,10 @@ public class InvoiceService {
             throw new BadRequestException("Invoices can be created up to one month ahead");
         }
         instituteService.lockCurrent();
+        LocalDateTime now = LocalDateTime.now(clock);
         List<FeeInvoice> missing = invoiceRepository
                 .findEnrollmentsWithoutInvoice(month, month.atEndOfMonth()).stream()
-                .map(e -> new FeeInvoice(e.getStudent(), e.getCourse(), month))
+                .map(e -> new FeeInvoice(e.getStudent(), e.getCourse(), month, now))
                 .toList();
         invoiceRepository.saveAll(missing);
         return missing.size();
@@ -75,7 +77,8 @@ public class InvoiceService {
                 enrollment.getStudent().getId(), enrollment.getCourse().getId(), month)) {
             return;
         }
-        invoiceRepository.save(new FeeInvoice(enrollment.getStudent(), enrollment.getCourse(), month));
+        invoiceRepository.save(new FeeInvoice(
+                enrollment.getStudent(), enrollment.getCourse(), month, LocalDateTime.now(clock)));
     }
 
     /** The institute gives up this fee. Needs a reason and is written to the audit log. */

@@ -66,6 +66,8 @@ different institutes as separate accounts.
 ### 4.3 Fees (`feat/fees`)
 - F11. Each month, an invoice is created for every active enrolment (student x class x month)
   at the class's monthly fee.
+  It is overdue when still unpaid after the 10th of its month or 7 days after the invoice date,
+  whichever is later.
 - F12. STAFF record a payment at the counter for one or more invoices; the system produces a
   receipt with a receipt number that can be printed.
 - F13. Paid / unpaid lists per class and per month; a student's fee history.
