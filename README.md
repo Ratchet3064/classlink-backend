@@ -7,6 +7,16 @@ in a shared MySQL database using Hibernate's `@TenantId`.
 - Frontend: [classlink-frontend](https://github.com/Ratchet3064/classlink-frontend)
 - Live: https://class.asell.me
 
+## Documentation
+
+Project documentation for both repos lives in [`docs/`](docs/):
+
+- [`docs/spec.md`](docs/spec.md): requirements, AI features and their guardrails, milestones.
+- [`docs/architecture.md`](docs/architecture.md): design: multi-tenancy, security, data model,
+  API, deployment.
+
+The original project brief (`docs/ClassLink.pdf`) is kept locally and is not in git.
+
 ## Tech
 
 Spring Boot 3.5 · Java 17 · Spring Security · Spring Data JPA (Hibernate 6) · Flyway · MySQL 8 ·
@@ -88,7 +98,7 @@ Dockerfile                      2-stage build (JDK 17 -> JRE 17)
 .github/workflows/ci-cd.yml     test -> image -> deploy
 ```
 
-More packages arrive milestone by milestone; see `../docs/architecture.md`.
+More packages arrive milestone by milestone; see [`docs/architecture.md`](docs/architecture.md).
 
 ## Configuration
 

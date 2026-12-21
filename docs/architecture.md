@@ -1,0 +1,287 @@
+# ClassLink: Architecture
+
+How ClassLink is built and why. Requirements are in `spec.md`.
+
+## 1. Overview
+
+```
+ Browser  https://royal.class.asell.me
+    |
+    |  DNS: Cloudflare, DNS only (A class, A *.class -> VPS IP)
+    v
+ +-------------------------- VPS ---------------------------------+
+ |  nginx (host)                                                   |
+ |   - TLS: Let's Encrypt wildcard cert (class.asell.me + *.)      |
+ |   - /        -> static files /var/www/classlink (React build)   |
+ |   - /api/... -> http://127.0.0.1:8080 (Host header passed on)   |
+ |                                                                  |
+ |  docker compose (/opt/classlink)                                 |
+ |   - backend : Spring Boot 3, Java 17 (image from GHCR)          |
+ |   - mysql   : MySQL 8, data on a named volume                   |
+ +-----------------------------------------------------------------+
+                         |
+                         v  (only from feat/ai, server-side only)
+                   Claude API
+```
+
+- **Same origin.** The frontend and the API are served from the same host
+  (`royal.class.asell.me` and `royal.class.asell.me/api`), so there is no CORS, and the auth
+  cookie is sent automatically.
+- **Two repos.** `classlink-frontend` (React) and `classlink-backend` (Spring Boot + infra).
+  A feature that touches both uses the same `feat/<name>` branch name in both.
+
+## 2. Technology
+
+| Layer | Choice | Why |
+|---|---|---|
+| Frontend | React + Vite + TypeScript | Fast dev server, typed code |
+| UI | Tailwind CSS + shadcn/ui | Good-looking accessible components that live in our repo |
+| Data fetching | TanStack Query | Caching, loading and error states without hand-written code |
+| Routing | React Router | Standard |
+| Charts | Recharts | Simple React charts for reports and progress |
+| Backend | Spring Boot 3.5, Java 17, Maven (wrapper) | Conventional, well documented |
+| Security | Spring Security, JWT (jjwt) in httpOnly cookie, BCrypt | Stateless, safe from XSS token theft |
+| Persistence | Spring Data JPA, Hibernate 6, MySQL 8 | `@TenantId` support for multi-tenancy |
+| Migrations | Flyway | Schema versioned in git |
+| Tests | JUnit 5, Spring Boot Test, Testcontainers (MySQL) | Real database in tests |
+| AI | Anthropic Java SDK (`com.anthropic:anthropic-java`) | Official SDK |
+| Hosting | One VPS, nginx, Docker Compose | Simple and cheap |
+| CI/CD | GitHub Actions, GHCR | Push to `main` deploys |
+
+## 3. Multi-tenancy
+
+**Model: one shared database, an `institute_id` column on every tenant table.**
+
+### 3.1 Resolving the tenant from the subdomain
+
+`TenantFilter` (a servlet filter that runs before Spring Security) does this for every request:
+
+1. `/api/health` and `/api/auth/csrf` pass on any host without an institute.
+2. Read the host name (`request.getServerName()`, from the `Host` header nginx passes on),
+   e.g. `royal.class.asell.me`. `HostParser` strips `app.base-domain` (`class.asell.me` in prod,
+   `localhost` in dev) to get the slug: `royal`. Only one level of subdomain is valid.
+3. No slug (the bare base domain) means the **platform site**: only `/api/platform/**`
+   (institute sign-up, slug check) is allowed; anything else is 404.
+4. Look up the active institute by slug. Unknown slug, or a foreign host, returns **404**.
+   `/api/platform/**` is not available on an institute host.
+5. Put the institute id into `TenantContext` (a `ThreadLocal`), and **always clear it in
+   `finally`** (threads are reused for later requests).
+
+### 3.2 Automatic filtering with Hibernate `@TenantId`
+
+- Every tenant entity extends `TenantScopedEntity`, which has
+  `@TenantId @Column(name = "institute_id") Long instituteId`.
+- `TenantIdResolver` implements Hibernate's `CurrentTenantIdentifierResolver<Long>` and returns
+  the id from `TenantContext`, or the sentinel **`0`** when there is none. No institute has id 0,
+  so code running without an institute sees no tenant rows: safe by default.
+  It is registered in `config/JpaConfig`.
+- Hibernate then adds `where institute_id = ?` to **every** JPQL/HQL/Criteria query and to
+  loads by id (`findById`), and sets `institute_id` on every insert. Developers cannot forget it.
+- **Limit:** Hibernate does not filter native SQL. Rule: no native queries on tenant tables.
+- The `institute` table itself is not tenant-scoped.
+- A Hibernate session keeps the tenant it was opened with. **Sign-up** therefore runs in two
+  steps: save the institute, then `TenantContext.runAs(newId, ...)` creates the owner in a new
+  transaction (new session, new tenant). If the second step fails, the institute is deleted.
+
+### 3.3 Tying the login to the tenant
+
+- The JWT contains `instituteId`. `JwtAuthFilter` compares it with `TenantContext`. If they
+  differ, the request gets **403**, even if the token is valid.
+- The cookie has **no `Domain` attribute**, so the browser only sends it back to the exact
+  subdomain that set it. That is a second layer of isolation.
+
+### 3.4 Tests
+
+`TenantIsolationTest` (Testcontainers MySQL) creates two institutes with data and checks that:
+- Repository queries in institute A never return institute B's rows; with no institute, none.
+- `findById` of B's row while in A is empty.
+- New rows get the current institute's id automatically.
+- The same email in A and B is two separate accounts with separate passwords.
+- A login cookie from A used on B's subdomain returns 403; A's owner cannot log in on B.
+- Unknown subdomains, foreign hosts and institute endpoints on the platform host return 404.
+
+## 4. Authentication and authorization
+
+1. `POST /api/auth/login` with email + password (on the institute's subdomain).
+2. The user is looked up **within the current tenant**, and the password is checked with BCrypt.
+   Unknown email, wrong password and deactivated user all get the same 401 message, and an
+   unknown email still runs a BCrypt check, so responses don't reveal which emails exist.
+3. The backend sets cookie `CL_SESSION=<jwt>`: `HttpOnly; Secure; SameSite=Lax; Path=/`, 8h, no
+   `Domain`. `Secure` comes from `APP_COOKIE_SECURE` (false only for local http dev).
+   JWT claims: `sub` (user id), `instituteId`, `iat`, `exp`. Signed with HMAC-SHA using
+   `JWT_SECRET` (at least 32 bytes; the app refuses to start without it).
+4. On each request `JwtAuthFilter` reads the cookie, verifies it, checks the tenant (3.3), then
+   **reloads the user from the database** (tenant-filtered). The role and active flag come from
+   the database, not the token, so deactivating a user or changing a role works immediately.
+   The principal is a `CurrentUser(id, instituteId, role, fullName)`.
+5. Every controller method has `@PreAuthorize` (`permitAll()`, `isAuthenticated()`,
+   `hasAnyRole('OWNER','STAFF')`, ...). Data-level checks (a teacher only sees their own classes,
+   a parent only their own children) are done in the service layer.
+6. **CSRF:** because auth uses a cookie, Spring Security's CSRF protection is on, using the
+   cookie-to-header pattern (`XSRF-TOKEN` cookie readable by JS, `X-XSRF-TOKEN` header).
+   `GET /api/auth/csrf` makes sure the cookie exists; the frontend `api.ts` calls it when needed
+   and adds the header to every non-GET request.
+7. `POST /api/auth/logout` clears the cookie. Errors are JSON `ApiError`: 401 "Please log in",
+   403 for wrong role, wrong institute or bad CSRF token.
+
+## 5. Data model
+
+All tenant tables have `institute_id BIGINT NOT NULL` (FK to `institute`) and an index on it.
+Money is `DECIMAL(10,2)` (LKR). Times are stored in Asia/Colombo local date/time.
+
+```
+institute 1---* app_user
+institute 1---* (every tenant table)
+
+app_user (TEACHER) 1---* course
+hall 1---* course
+course 1---* course_schedule          (weekly timetable)
+course 1---* course_session           (actual dates)
+student *---1 app_user (PARENT)       (one parent login, many children)
+student 1---1 app_user (STUDENT)      (student's own login, optional)
+student 1---* enrollment *---1 course
+student 1---* fee_invoice *---1 course
+fee_invoice *---1 payment             (one receipt pays many invoices)
+course_session 1---* attendance *---1 student
+course 1---* paper 1---* mark *---1 student
+course 1---* material
+app_user 1---* notification
+app_user 1---* audit_log (actor)
+ai_draft -> student / paper
+```
+
+| Table | Key columns | Constraints |
+|---|---|---|
+| `institute` | id, slug, name, address, phone, show_rank, created_at | UNIQUE(slug). Not tenant-scoped |
+| `app_user` | id, institute_id, email, password_hash, full_name, phone, role, active, created_at | UNIQUE(institute_id, email) |
+| `student` | id, institute_id, user_id, parent_user_id, student_code, full_name, grade, exam_year, school, phone | UNIQUE(institute_id, student_code) |
+| `hall` | id, institute_id, name, capacity | |
+| `course` | id, institute_id, name, subject, grade, teacher_id, hall_id, monthly_fee, active | |
+| `course_schedule` | id, institute_id, course_id, day_of_week, start_time, end_time | |
+| `course_session` | id, institute_id, course_id, session_date, start_time, end_time, hall_id, status, note | status: SCHEDULED, CANCELLED, MOVED, CLOSED |
+| `enrollment` | id, institute_id, student_id, course_id, enrolled_on, status | UNIQUE(student_id, course_id); status: ACTIVE, LEFT |
+| `fee_invoice` | id, institute_id, student_id, course_id, month, amount, status, waive_reason, payment_id | UNIQUE(student_id, course_id, month); status: UNPAID, PAID, WAIVED |
+| `payment` | id, institute_id, receipt_no, student_id, total, method, paid_at, received_by | UNIQUE(institute_id, receipt_no) |
+| `attendance` | id, institute_id, session_id, student_id, status, method, marked_at, marked_by | UNIQUE(session_id, student_id) |
+| `paper` | id, institute_id, course_id, title, held_on, max_marks, created_by | |
+| `mark` | id, institute_id, paper_id, student_id, score, feedback | UNIQUE(paper_id, student_id) |
+| `material` | id, institute_id, course_id, title, file_path, uploaded_by, created_at | |
+| `notification` | id, institute_id, recipient_user_id, type, title, body, read_at, created_at | |
+| `audit_log` | id, institute_id, actor_user_id, action, entity_type, entity_id, old_value (JSON), new_value (JSON), reason, created_at | insert-only |
+| `ai_draft` | id, institute_id, type, student_id, paper_id, input_snapshot (JSON), content, status, created_by, reviewed_by, reviewed_at | status: DRAFT, APPROVED, REJECTED |
+
+The at-risk score is **not stored**: `RiskScoreService` calculates it from attendance, invoices
+and marks when needed.
+
+Each milestone adds its tables in a new Flyway migration (`V1__auth_tenancy.sql`,
+`V2__classes_students.sql`, ...). Applied migrations are never edited.
+
+## 6. Backend structure
+
+Package `me.asell.classlink`, organised **by feature**:
+
+```
+me.asell.classlink
+├── ClassLinkApplication
+├── config/        SecurityConfig, JpaConfig, ClockConfig
+├── common/        TenantScopedEntity, ApiError, GlobalExceptionHandler, exceptions
+├── tenant/        TenantContext, TenantFilter, TenantIdResolver, Institute, InstituteController
+├── auth/          JwtService, JwtAuthFilter, AuthController, AuthService, CurrentUser
+├── user/          AppUser, Role, UserRepository, UserService, UserController
+├── student/
+├── course/        Course, Hall, CourseSchedule, CourseSession, Enrollment, CourseController
+├── fee/
+├── attendance/
+├── exam/          Paper, Mark
+├── material/
+├── notification/
+├── report/
+├── audit/         AuditLog, AuditService
+├── ai/            ClaudeClient, RiskScoreService, AiDraft, AiDraftService, AiController
+└── health/        HealthController
+```
+
+Inside a feature: `Xxx` (entity), `XxxRepository`, `XxxService` (business rules, transactions),
+`XxxController` (HTTP only), `dto/` (Java records). Controllers never return entities.
+
+## 7. Frontend structure
+
+```
+src/
+├── main.tsx, App.tsx
+├── routes/            router.tsx, RequireAuth.tsx, RequireRole.tsx
+├── lib/               api.ts, queryClient.ts, tenant.ts, utils.ts
+├── components/ui/     shadcn/ui components (generated, then owned by us)
+├── components/layout/ AppShell, Sidebar (nav filtered by role), Topbar
+├── features/<name>/   api.ts (TanStack Query hooks), *Page.tsx, components/
+└── types/             API types shared between features
+```
+
+- `lib/tenant.ts` works out from `window.location.hostname` whether we are on the platform site
+  (`class.asell.me`) or an institute (`royal.class.asell.me`), using `VITE_BASE_DOMAIN`.
+- Every API call goes through `lib/api.ts` (relative `/api/...` URLs, cookies included,
+  CSRF header added, errors turned into exceptions).
+
+## 8. Local development
+
+| What | Where |
+|---|---|
+| MySQL | `docker compose --env-file .env -f infra/docker-compose.yml up -d mysql` (port 3306 on localhost) |
+| Backend | `./mvnw spring-boot:run` (port 8080; reads `.env` in the repo root) |
+| Frontend | `npm run dev` (port 5173). Vite proxies `/api` to `http://localhost:8080` and keeps the `Host` header |
+| Platform site | `http://localhost:5173` |
+| Institute | `http://royal.localhost:5173` (browsers resolve `*.localhost` to 127.0.0.1, no hosts file needed) |
+
+## 9. Deployment
+
+### 9.1 One-time VPS setup (manual, documented in the backend README)
+1. Install Docker + compose plugin, nginx, certbot + `python3-certbot-dns-cloudflare`.
+2. Cloudflare DNS (DNS only, grey cloud): `A class -> VPS IP`, `A *.class -> VPS IP`.
+3. Certificate:
+   `certbot certonly --dns-cloudflare --dns-cloudflare-credentials /root/.secrets/cloudflare.ini -d class.asell.me -d '*.class.asell.me'`
+   (Cloudflare API token with Zone:DNS:Edit for asell.me). The certbot systemd timer renews it;
+   a deploy hook reloads nginx.
+4. Copy `infra/nginx.conf` to `/etc/nginx/sites-available/classlink`, enable it, reload.
+5. Create `/opt/classlink/.env` (production secrets) and `/var/www/classlink`.
+6. Create a deploy user with an SSH key; its private key goes into GitHub secrets.
+
+> Why not Cloudflare's SSL: Cloudflare's free Universal SSL covers only one level of subdomain
+> (`*.asell.me`), not `*.class.asell.me`. So the records are DNS-only and the VPS terminates TLS.
+
+### 9.2 Continuous deployment
+
+Backend (`classlink-backend/.github/workflows/ci-cd.yml`):
+1. On pull request and push: `./mvnw verify` (unit + Testcontainers tests).
+2. On push to `main`: build the Docker image and push to
+   `ghcr.io/ratchet3064/classlink-backend:<sha>` and `:latest`.
+3. Copy `infra/docker-compose.yml` to `/opt/classlink`, then over SSH:
+   `docker compose pull backend && docker compose up -d`.
+   Flyway migrates the database on startup.
+
+Frontend (`classlink-frontend/.github/workflows/ci-cd.yml`):
+1. On pull request and push: `npm ci`, `npm run lint`, `npm run build`.
+2. On push to `main`: `rsync --delete dist/` to `/var/www/classlink` over SSH.
+
+GitHub secrets (both repos): `VPS_HOST`, `VPS_USER`, `VPS_SSH_KEY`.
+GitHub variable (both repos): `DEPLOY_ENABLED`. Deploy jobs run only when it is `true`, so they
+are skipped (not failed) until the VPS is ready. Test and build jobs always run.
+
+## 10. Configuration and secrets
+
+- Never committed. Each repo has `.env.example` listing every variable; real values live in
+  `.env` (git-ignored) locally and `/opt/classlink/.env` on the VPS.
+- Backend reads `.env` via `spring.config.import=optional:file:.env[.properties]`; Docker
+  Compose reads the same keys.
+- Backend variables: `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`, `MYSQL_ROOT_PASSWORD`,
+  `JWT_SECRET`, `APP_COOKIE_SECURE`, `APP_BASE_DOMAIN`, `ANTHROPIC_API_KEY` (from feat/ai).
+- Frontend variables: `VITE_BASE_DOMAIN` (public, baked into the build, not a secret).
+
+## 11. AI design
+
+- `ai/ClaudeClient` is the only class that talks to the Claude API (Anthropic Java SDK,
+  model `claude-opus-5-5`, structured JSON output where useful). Key: `ANTHROPIC_API_KEY`.
+- Every AI call: build a minimal input snapshot -> call Claude -> save an `ai_draft` with status
+  `DRAFT` -> a teacher edits/approves/rejects -> only `APPROVED` drafts are shown to students
+  or parents, and only a human action copies text anywhere else (e.g. into `mark.feedback`).
+- The at-risk score is computed by plain rules in `RiskScoreService`; AI only explains it.
+- If the AI call fails, the feature degrades gracefully (show the rule-based facts, no summary).

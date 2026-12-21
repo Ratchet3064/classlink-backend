@@ -5,6 +5,9 @@
 *.pem
 *.key
 
+# Original project brief: kept locally, not published
+docs/ClassLink.pdf
+
 # Maven
 target/
 !.mvn/wrapper/maven-wrapper.jar

@@ -1,6 +1,6 @@
 # classlink-backend
 
-Spring Boot API for ClassLink. Shared rules: `../CLAUDE.md`. Design: `../docs/architecture.md`.
+Spring Boot API for ClassLink. Shared rules: at the end of this file. Design: `docs/architecture.md`.
 
 ## Stack
 
@@ -73,3 +73,82 @@ Push to `main` -> `.github/workflows/ci-cd.yml`: tests -> image to `ghcr.io/ratc
 -> copies `infra/docker-compose.yml` to `/opt/classlink` -> `docker compose pull && up -d` -> checks
 `https://class.asell.me/api/health`. The deploy job only runs when the repo variable
 `DEPLOY_ENABLED` is `true`. `infra/nginx.conf` is installed on the VPS by hand (see README).
+
+## Shared rules (both repos)
+
+> This section is identical in `classlink-frontend/CLAUDE.md` and `classlink-backend/CLAUDE.md`.
+> When you change it in one repo, make the same change in the other.
+
+ClassLink is a multi-tenant management system for Sri Lankan tuition institutes.
+Docs live in the backend repo: requirements `classlink-backend/docs/spec.md`, design
+`classlink-backend/docs/architecture.md`, original brief `classlink-backend/docs/ClassLink.pdf`
+(local only, git-ignored). Read them before starting a milestone.
+
+### Layout
+
+```
+demo-class-link/                  plain folder, NOT a git repo
+├── classlink-frontend/           git repo: React + Vite + TS
+├── classlink-backend/            git repo: Spring Boot 3 + Java 17
+│   ├── docs/                     spec.md, architecture.md (+ ClassLink.pdf, not in git)
+│   └── infra/                    docker-compose.yml, nginx.conf
+└── demo-class-link.code-workspace
+```
+
+### Stack (fixed: do not change without asking)
+
+- Backend: Spring Boot 3.5, **Java 17**, Maven wrapper, Spring Security (JWT in httpOnly cookie,
+  BCrypt), Spring Data JPA (Hibernate 6), Flyway, MySQL 8.
+- Frontend: React + Vite + TypeScript, Tailwind, shadcn/ui, TanStack Query, React Router, Recharts.
+- Hosting: one VPS, nginx on the host, backend + MySQL in Docker Compose, images on GHCR.
+
+### Domain and URLs
+
+- Platform site (landing + institute sign-up): `https://class.asell.me`
+- Institute: `https://<slug>.class.asell.me`, e.g. `royal.class.asell.me`
+- Dev: platform `http://localhost:5173`, institute `http://royal.localhost:5173`
+- The API is always same-origin under `/api`. No CORS.
+
+### Naming
+
+- A tuition class is **"Class" in the UI and all user-facing text**, but **`course` in code and DB**
+  (`class` is a Java keyword): entity `Course`, tables `course`, `course_schedule`,
+  `course_session`, `enrollment.course_id`, `CourseController`, `/api/courses`,
+  frontend `features/courses`.
+- Spelling: `enrollment` (two l's) everywhere in code and DB.
+- Java package root: `me.asell.classlink`, one sub-package per feature
+  (`me.asell.classlink.course`, `.fee`, `.attendance`, `.tenant`, ...).
+- DB: snake_case tables and columns, singular table names. API: `/api/<plural-kebab-case>`.
+  JSON: camelCase.
+
+### Non-negotiable rules
+
+1. **Tenant isolation.** Every tenant table has `institute_id`; every tenant entity extends
+   `TenantScopedEntity` (Hibernate `@TenantId`). Never write native SQL against tenant tables.
+   The JWT's `instituteId` must match the subdomain's institute, otherwise 403.
+   Any change near tenancy must keep `TenantIsolationTest` green and add cases if needed.
+2. **Roles** OWNER, STAFF, TEACHER, STUDENT, PARENT. Every controller method has a
+   `@PreAuthorize`. Ownership checks (teacher's own classes, parent's own children) live in services.
+3. **Audit.** Sensitive changes (fee waived, marks edited, session cancelled/moved, user role or
+   active flag changed) go through `AuditService` (who, when, old, new, reason).
+4. **AI.** Only in the places listed in `spec.md` section 5. AI never writes to business
+   tables; it only creates `ai_draft` rows. Nothing AI-generated is shown to a student or parent
+   unless a teacher approved it. Send the AI the minimum data needed.
+5. **Secrets.** Never commit secrets. Use `.env` (git-ignored); keep `.env.example` up to date
+   with every variable (dummy values only).
+6. **Keep it simple.** The owner must understand and explain every line. Prefer conventional,
+   boring code over clever abstractions. No new libraries without a reason stated in the PR/commit.
+
+### Git workflow
+
+- Each repo has `main`. One branch per milestone: `feat/<name>`.
+- A feature that touches both repos uses the **same branch name in both**.
+- Small, clear commits (`feat: ...`, `fix: ...`, `chore: ...`, `docs: ...`, `test: ...`).
+- Merge to `main` only after the milestone is reviewed and approved. Pushing `main` deploys.
+- At the end of each milestone, write a short summary of how it works (for the owner to explain).
+
+### Milestones
+
+`feat/setup` -> `feat/auth-tenancy` -> `feat/classes-students` -> `feat/fees` ->
+`feat/attendance` -> `feat/notifications` -> `feat/papers-marks` -> `feat/reports` ->
+`feat/ai` -> `feat/demo-data`. All touch both repos. Details in `spec.md` section 9.
