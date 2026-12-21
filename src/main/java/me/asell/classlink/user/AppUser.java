@@ -14,7 +14,8 @@ import org.hibernate.annotations.CreationTimestamp;
 @Table(name = "app_user")
 public class AppUser extends TenantScopedEntity {
 
-    @Column(nullable = false, length = 160)
+    /** Lowercase. NULL for a student login without email (students log in with their student code). */
+    @Column(length = 160)
     private String email;
 
     @Column(name = "password_hash", nullable = false, length = 100)
@@ -49,6 +50,15 @@ public class AppUser extends TenantScopedEntity {
 
     public void changePasswordHash(String newPasswordHash) {
         this.passwordHash = newPasswordHash;
+    }
+
+    public void changeDetails(String fullName, String phone) {
+        this.fullName = fullName;
+        this.phone = phone;
+    }
+
+    public void setActive(boolean active) {
+        this.active = active;
     }
 
     public String getEmail() {
