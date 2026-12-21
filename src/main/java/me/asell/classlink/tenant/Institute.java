@@ -34,6 +34,14 @@ public class Institute {
     @Column(nullable = false)
     private boolean active = true;
 
+    /** Start of every student code in this institute, e.g. RC in RC-00042. */
+    @Column(name = "student_code_prefix", nullable = false, length = 4)
+    private String studentCodePrefix;
+
+    /** The number the next registered student gets. Only changed through takeNextStudentNo(). */
+    @Column(name = "next_student_no", nullable = false)
+    private int nextStudentNo = 1;
+
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;
@@ -42,9 +50,18 @@ public class Institute {
         // for JPA
     }
 
-    public Institute(String slug, String name) {
+    public Institute(String slug, String name, String studentCodePrefix) {
         this.slug = slug;
         this.name = name;
+        this.studentCodePrefix = studentCodePrefix;
+    }
+
+    /**
+     * Returns the next student number and moves the counter on. Callers must hold a database lock
+     * on this row (InstituteRepository.findByIdForUpdate) so two registrations never get the same number.
+     */
+    public int takeNextStudentNo() {
+        return nextStudentNo++;
     }
 
     public Long getId() {
@@ -73,6 +90,10 @@ public class Institute {
 
     public boolean isActive() {
         return active;
+    }
+
+    public String getStudentCodePrefix() {
+        return studentCodePrefix;
     }
 
     public LocalDateTime getCreatedAt() {

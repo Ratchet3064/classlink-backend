@@ -19,6 +19,9 @@ spring:
       hibernate:
         jdbc:
           time_zone: Asia/Colombo
+        # Load lazy relations (teacher, hall, timetable, ...) for up to 50 rows in one query
+        # instead of one query per row when a list is turned into DTOs.
+        default_batch_fetch_size: 50
 
   flyway:
     enabled: true

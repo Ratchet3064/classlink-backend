@@ -8,11 +8,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import jakarta.servlet.http.Cookie;
 import java.util.List;
+import java.util.Map;
 import me.asell.classlink.support.IntegrationTest;
 import me.asell.classlink.user.AppUser;
 import me.asell.classlink.user.Role;
 import me.asell.classlink.user.UserRepository;
-import me.asell.classlink.user.UserService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -26,9 +26,6 @@ class TenantIsolationTest extends IntegrationTest {
 
     @Autowired
     UserRepository userRepository;
-
-    @Autowired
-    UserService userService;
 
     String royalSlug;
     String nalandaSlug;
@@ -91,7 +88,7 @@ class TenantIsolationTest extends IntegrationTest {
         login(nalandaSlug, "shared@test.lk", "nalanda-password");
         mockMvc.perform(post("/api/auth/login").with(host(nalandaSlug + ".localhost")).with(xsrf())
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"email\":\"shared@test.lk\",\"password\":\"royal-password\"}"))
+                        .content("{\"login\":\"shared@test.lk\",\"password\":\"royal-password\"}"))
                 .andExpect(status().isUnauthorized());
     }
 
@@ -114,7 +111,7 @@ class TenantIsolationTest extends IntegrationTest {
     void ownerCannotLogInOnAnotherInstitutesSubdomain() throws Exception {
         mockMvc.perform(post("/api/auth/login").with(host(nalandaSlug + ".localhost")).with(xsrf())
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"email\":\"%s\",\"password\":\"%s\"}".formatted(ownerEmail(royalSlug), PASSWORD)))
+                        .content("{\"login\":\"%s\",\"password\":\"%s\"}".formatted(ownerEmail(royalSlug), PASSWORD)))
                 .andExpect(status().isUnauthorized());
     }
 
@@ -141,5 +138,83 @@ class TenantIsolationTest extends IntegrationTest {
     @Test
     void foreignHostIs404() throws Exception {
         mockMvc.perform(get("/api/institute").with(host("evil.example.com"))).andExpect(status().isNotFound());
+    }
+
+    // ---- Classes, halls and students (feat/classes-students) ----
+
+    @Test
+    void anotherInstitutesStudentsClassesAndHallsAreInvisible() throws Exception {
+        Cookie nalandaOwner = login(nalandaSlug, ownerEmail(nalandaSlug), PASSWORD);
+        Long nalandaTeacher = createUser(nalanda, Role.TEACHER, "teacher@nalanda.test");
+        Long nalandaHall = createHall(nalandaSlug, nalandaOwner, "Main hall");
+        Long nalandaCourse = createCourse(nalandaSlug, nalandaOwner, "Physics", nalandaTeacher, nalandaHall);
+        Long nalandaStudent = idFrom(registerStudent(nalandaSlug, nalandaOwner, "Nalanda Kid"), "$.id");
+
+        Cookie royalOwner = login(royalSlug, ownerEmail(royalSlug), PASSWORD);
+        getAs(royalSlug, royalOwner, "/api/students/" + nalandaStudent).andExpect(status().isNotFound());
+        getAs(royalSlug, royalOwner, "/api/courses/" + nalandaCourse).andExpect(status().isNotFound());
+        getAs(royalSlug, royalOwner, "/api/courses/" + nalandaCourse + "/students").andExpect(status().isNotFound());
+        putAs(royalSlug, royalOwner, "/api/halls/" + nalandaHall, Map.of("name", "Mine", "capacity", 5))
+                .andExpect(status().isNotFound());
+        getAs(royalSlug, royalOwner, "/api/students").andExpect(jsonPath("$.totalItems").value(0));
+        getAs(royalSlug, royalOwner, "/api/courses").andExpect(jsonPath("$.length()").value(0));
+        getAs(royalSlug, royalOwner, "/api/halls").andExpect(jsonPath("$.length()").value(0));
+    }
+
+    @Test
+    void cannotUseAnotherInstitutesTeacherHallOrParent() throws Exception {
+        Cookie royalOwner = login(royalSlug, ownerEmail(royalSlug), PASSWORD);
+        Cookie nalandaOwner = login(nalandaSlug, ownerEmail(nalandaSlug), PASSWORD);
+        Long royalTeacher = createUser(royal, Role.TEACHER, "teacher2@royal.test");
+        Long nalandaTeacher = createUser(nalanda, Role.TEACHER, "teacher@nalanda.test");
+        Long nalandaHall = createHall(nalandaSlug, nalandaOwner, "Main hall");
+        Long nalandaParent = createUser(nalanda, Role.PARENT, "parent@nalanda.test");
+
+        postAs(royalSlug, royalOwner, "/api/courses", courseBody("Maths", nalandaTeacher, null))
+                .andExpect(status().isBadRequest());
+        postAs(royalSlug, royalOwner, "/api/courses", courseBody("Maths", royalTeacher, nalandaHall))
+                .andExpect(status().isBadRequest());
+        postAs(royalSlug, royalOwner, "/api/students", Map.of("student", studentDetails("Kid"),
+                        "parent", Map.of("existingParentId", nalandaParent)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("Parent not found"));
+    }
+
+    @Test
+    void cannotEnrolInAnotherInstitutesClass() throws Exception {
+        Cookie nalandaOwner = login(nalandaSlug, ownerEmail(nalandaSlug), PASSWORD);
+        Long nalandaTeacher = createUser(nalanda, Role.TEACHER, "teacher@nalanda.test");
+        Long nalandaCourse = createCourse(nalandaSlug, nalandaOwner, "Physics", nalandaTeacher, null);
+
+        Cookie royalOwner = login(royalSlug, ownerEmail(royalSlug), PASSWORD);
+        Long royalStudent = idFrom(registerStudent(royalSlug, royalOwner, "Royal Kid"), "$.id");
+        postAs(royalSlug, royalOwner, "/api/students/" + royalStudent + "/enrollments",
+                Map.of("courseId", nalandaCourse))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void studentCodesAreNumberedSeparatelyPerInstitute() throws Exception {
+        Cookie royalOwner = login(royalSlug, ownerEmail(royalSlug), PASSWORD);
+        Cookie nalandaOwner = login(nalandaSlug, ownerEmail(nalandaSlug), PASSWORD);
+
+        registerStudent(royalSlug, royalOwner, "First Royal").andExpect(jsonPath("$.studentCode").value("TS-00001"));
+        registerStudent(royalSlug, royalOwner, "Second Royal").andExpect(jsonPath("$.studentCode").value("TS-00002"));
+        registerStudent(nalandaSlug, nalandaOwner, "First Nalanda")
+                .andExpect(jsonPath("$.studentCode").value("TS-00001"));
+    }
+
+    @Test
+    void studentCodeLoginOnlyWorksOnTheStudentsOwnInstitute() throws Exception {
+        Cookie royalOwner = login(royalSlug, ownerEmail(royalSlug), PASSWORD);
+        registerStudent(royalSlug, royalOwner, Map.of("student", studentDetails("Royal Kid"),
+                "login", Map.of("password", PASSWORD)));
+        // Nalanda also has a student TS-00001, but without a login.
+        Cookie nalandaOwner = login(nalandaSlug, ownerEmail(nalandaSlug), PASSWORD);
+        registerStudent(nalandaSlug, nalandaOwner, "Nalanda Kid");
+
+        login(royalSlug, "TS-00001", PASSWORD);
+        postAs(nalandaSlug, null, "/api/auth/login", Map.of("login", "TS-00001", "password", PASSWORD))
+                .andExpect(status().isUnauthorized());
     }
 }

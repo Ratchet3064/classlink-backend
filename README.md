@@ -36,8 +36,14 @@ curl http://localhost:8080/api/health      # {"status":"UP","database":"UP"}
 
 Then run the frontend (`npm run dev` in classlink-frontend):
 
-1. Open http://localhost:5173 (the platform site) and register an institute, e.g. slug `royal`.
+1. Open http://localhost:5173 (the platform site) and register an institute, e.g. slug `royal`
+   with student code prefix `RC`.
 2. Go to http://royal.localhost:5173/login and log in as the owner you just created.
+3. As the owner: add a teacher and an office staff member (Staff), a hall (Halls) and a class
+   with its weekly timetable (Classes).
+4. As staff: register a student with a parent account (Students), enrol them in the class, and
+   print the student card. Then log in as the student with their code (`RC-00001`), and as the
+   parent with their email, and look at Timetable.
 
 ## How multi-tenancy works
 
@@ -49,7 +55,19 @@ Then run the frontend (`npm run dev` in classlink-frontend):
 3. The login token (cookie `CL_SESSION`) contains the institute id. `JwtAuthFilter` returns 403
    if it differs from the subdomain's institute.
 
-`TenantIsolationTest` proves all of this against a real MySQL.
+`TenantIsolationTest` proves all of this against a real MySQL, including that one institute
+can't see or use another's students, classes, halls, teachers or parents.
+
+## Students, codes and logins
+
+- **Student code** `RC-00042`: the institute's prefix (chosen at sign-up) and a running number.
+  The counter is a column on the institute row, read with `SELECT ... FOR UPDATE`
+  (`InstituteRepository.findByIdForUpdate`), so two registrations at the same moment never get
+  the same number. The code is printed with a QR code on the student card.
+- **Logins:** students log in with their code, everyone else with their email. A student and a
+  parent each have their own login (`app_user` row). A parent can be linked to several students.
+- **Registering** a student, their parent and the student's login is one transaction: if anything
+  fails (e.g. the parent's email is taken), nothing is saved and no code is used up.
 
 ## API so far
 
@@ -60,10 +78,32 @@ Then run the frontend (`npm run dev` in classlink-frontend):
 | POST | `/api/platform/institutes` | anyone, platform host | register an institute + owner |
 | GET | `/api/platform/slug-available?slug=` | anyone, platform host | is this subdomain free? |
 | GET | `/api/institute` | anyone, institute host | institute name (login page) |
-| POST | `/api/auth/login` | anyone, institute host | email + password -> `CL_SESSION` cookie |
+| POST | `/api/auth/login` | anyone, institute host | email or student code + password -> `CL_SESSION` cookie |
 | POST | `/api/auth/logout` | anyone | clears the cookie |
 | GET | `/api/auth/me` | logged in | current user + institute |
 | PUT | `/api/auth/password` | logged in | change own password |
+| GET, POST | `/api/users` | OWNER | staff and teacher accounts: list, add |
+| PUT | `/api/users/{id}` | OWNER | edit name and phone |
+| PUT | `/api/users/{id}/active` | OWNER, STAFF | (de)activate a login (audited). Staff: only students and parents |
+| PUT | `/api/users/{id}/password` | OWNER, STAFF | reset someone's password (same rule) |
+| GET | `/api/users/teachers` | OWNER, STAFF | active teachers (class form) |
+| GET | `/api/users/parents?q=` | OWNER, STAFF | find parents to link to a student |
+| GET, POST | `/api/halls` | OWNER, STAFF | halls: list, add |
+| PUT, DELETE | `/api/halls/{id}` | OWNER, STAFF | edit; delete only if no class uses it (else 409) |
+| GET | `/api/courses` | OWNER, STAFF, TEACHER | classes (a teacher gets only their own) |
+| POST | `/api/courses` | OWNER, STAFF | new class with its weekly timetable |
+| GET, PUT | `/api/courses/{id}` | read: + own TEACHER; edit: OWNER, STAFF | one class; edit replaces the whole timetable |
+| PUT | `/api/courses/{id}/active` | OWNER, STAFF | stop / restart a class (never deleted) |
+| GET | `/api/courses/{id}/students` | OWNER, STAFF, own TEACHER | students in the class |
+| GET | `/api/students?q=&page=` | OWNER, STAFF | search by name, code or phone, 20 per page |
+| POST | `/api/students` | OWNER, STAFF | register: student + optional parent + optional student login |
+| GET, PUT | `/api/students/{id}` | OWNER, STAFF | student with parent, login and classes; edit details |
+| PUT | `/api/students/{id}/parent` | OWNER, STAFF | link an existing or new parent, or unlink |
+| POST | `/api/students/{id}/login` | OWNER, STAFF | create the student's login |
+| PUT | `/api/students/{id}/active` | OWNER, STAFF | mark active / inactive |
+| POST | `/api/students/{id}/enrollments` | OWNER, STAFF | enrol in a class (rejoins if they had left) |
+| PUT | `/api/enrollments/{id}/leave` | OWNER, STAFF | mark as left the class |
+| GET | `/api/timetable` | TEACHER, STUDENT, PARENT | the user's own weekly classes |
 
 Errors are always JSON: `{"status": 400, "message": "...", "fieldErrors": {...}}`.
 POST/PUT/DELETE need the CSRF header `X-XSRF-TOKEN` (value of the `XSRF-TOKEN` cookie).
@@ -85,11 +125,14 @@ src/main/java/me/asell/classlink/
   common/     TenantScopedEntity, ApiError, GlobalExceptionHandler, exceptions
   tenant/     TenantFilter, TenantContext, TenantIdResolver, HostParser, Institute, sign-up
   auth/       JwtService, JwtAuthFilter, AuthCookies, AuthService, AuthController
-  user/       AppUser, Role, UserRepository, UserService
+  user/       AppUser, Role, UserService, UserController (staff accounts, reset password)
+  audit/      AuditLog, AuditService (who changed what, insert-only)
+  course/     Hall, Course (a "Class" in the UI), CourseSchedule (weekly timetable)
+  student/    Student, StudentCodeService, Enrollment, TimetableService, StudentController
   health/     HealthController
 src/main/resources/
   application.yml
-  db/migration/                 Flyway migrations (V1__auth_tenancy.sql)
+  db/migration/                 Flyway migrations (V1__auth_tenancy.sql, V2__classes_students.sql)
 src/test/java/.../support/IntegrationTest.java   shared Testcontainers MySQL + helpers
 infra/
   docker-compose.yml            MySQL + backend (local dev uses only MySQL)

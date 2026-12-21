@@ -102,10 +102,12 @@ How ClassLink is built and why. Requirements are in `spec.md`.
 
 ## 4. Authentication and authorization
 
-1. `POST /api/auth/login` with email + password (on the institute's subdomain).
+1. `POST /api/auth/login` with `login` + password (on the institute's subdomain). `login` is an
+   email address, or a **student code** (e.g. `RC-00042`, any case) for students, many of whom
+   have no email. Contains `@` -> email; otherwise student code -> that student's login.
 2. The user is looked up **within the current tenant**, and the password is checked with BCrypt.
-   Unknown email, wrong password and deactivated user all get the same 401 message, and an
-   unknown email still runs a BCrypt check, so responses don't reveal which emails exist.
+   Unknown login, wrong password and deactivated user all get the same 401 message, and an
+   unknown login still runs a BCrypt check, so responses don't reveal which emails exist.
 3. The backend sets cookie `CL_SESSION=<jwt>`: `HttpOnly; Secure; SameSite=Lax; Path=/`, 8h, no
    `Domain`. `Secure` comes from `APP_COOKIE_SECURE` (false only for local http dev).
    JWT claims: `sub` (user id), `instituteId`, `iat`, `exp`. Signed with HMAC-SHA using
@@ -152,14 +154,14 @@ ai_draft -> student / paper
 
 | Table | Key columns | Constraints |
 |---|---|---|
-| `institute` | id, slug, name, address, phone, show_rank, created_at | UNIQUE(slug). Not tenant-scoped |
-| `app_user` | id, institute_id, email, password_hash, full_name, phone, role, active, created_at | UNIQUE(institute_id, email) |
-| `student` | id, institute_id, user_id, parent_user_id, student_code, full_name, grade, exam_year, school, phone | UNIQUE(institute_id, student_code) |
+| `institute` | id, slug, name, address, phone, show_rank, student_code_prefix, next_student_no, created_at | UNIQUE(slug). Not tenant-scoped |
+| `app_user` | id, institute_id, email (NULL for a student login without email), password_hash, full_name, phone, role, active, created_at | UNIQUE(institute_id, email) |
+| `student` | id, institute_id, user_id, parent_user_id, student_code, full_name, grade, exam_year, school, phone, active | UNIQUE(institute_id, student_code), UNIQUE(user_id) |
 | `hall` | id, institute_id, name, capacity | |
-| `course` | id, institute_id, name, subject, grade, teacher_id, hall_id, monthly_fee, active | |
+| `course` | id, institute_id, name, subject, grade, teacher_id, hall_id (nullable), monthly_fee, active | never deleted, only deactivated |
 | `course_schedule` | id, institute_id, course_id, day_of_week, start_time, end_time | |
 | `course_session` | id, institute_id, course_id, session_date, start_time, end_time, hall_id, status, note | status: SCHEDULED, CANCELLED, MOVED, CLOSED |
-| `enrollment` | id, institute_id, student_id, course_id, enrolled_on, status | UNIQUE(student_id, course_id); status: ACTIVE, LEFT |
+| `enrollment` | id, institute_id, student_id, course_id, enrolled_on, left_on, status | UNIQUE(student_id, course_id); status: ACTIVE, LEFT (rejoining reuses the row) |
 | `fee_invoice` | id, institute_id, student_id, course_id, month, amount, status, waive_reason, payment_id | UNIQUE(student_id, course_id, month); status: UNPAID, PAID, WAIVED |
 | `payment` | id, institute_id, receipt_no, student_id, total, method, paid_at, received_by | UNIQUE(institute_id, receipt_no) |
 | `attendance` | id, institute_id, session_id, student_id, status, method, marked_at, marked_by | UNIQUE(session_id, student_id) |
@@ -169,6 +171,17 @@ ai_draft -> student / paper
 | `notification` | id, institute_id, recipient_user_id, type, title, body, read_at, created_at | |
 | `audit_log` | id, institute_id, actor_user_id, action, entity_type, entity_id, old_value (JSON), new_value (JSON), reason, created_at | insert-only |
 | `ai_draft` | id, institute_id, type, student_id, paper_id, input_snapshot (JSON), content, status, created_by, reviewed_by, reviewed_at | status: DRAFT, APPROVED, REJECTED |
+
+**Student codes** are `<prefix>-<number>`, e.g. `RC-00042`. The prefix is chosen at sign-up.
+`StudentCodeService` reads `institute.next_student_no` with `SELECT ... FOR UPDATE` and
+increments it in the same transaction that saves the student, so concurrent registrations wait
+for each other and never get the same number; a failed registration rolls the counter back too.
+
+**Weekly timetable:** the class form always sends every slot; saving replaces the old
+`course_schedule` rows (JPA `orphanRemoval`), which keeps the code simple.
+
+The **audit log** was planned for `feat/fees` but is built in `feat/classes-students`, because
+deactivating a user (this milestone) must already be audited.
 
 The at-risk score is **not stored**: `RiskScoreService` calculates it from attendance, invoices
 and marks when needed.
@@ -188,8 +201,8 @@ me.asell.classlink
 ├── tenant/        TenantContext, TenantFilter, TenantIdResolver, Institute, InstituteController
 ├── auth/          JwtService, JwtAuthFilter, AuthController, AuthService, CurrentUser
 ├── user/          AppUser, Role, UserRepository, UserService, UserController
-├── student/
-├── course/        Course, Hall, CourseSchedule, CourseSession, Enrollment, CourseController
+├── student/       Student, StudentCodeService, Enrollment, TimetableService, StudentController
+├── course/        Course, Hall, CourseSchedule, CourseController (CourseSession from feat/attendance)
 ├── fee/
 ├── attendance/
 ├── exam/          Paper, Mark
@@ -212,7 +225,7 @@ src/
 ├── routes/            router.tsx, RequireAuth.tsx, RequireRole.tsx
 ├── lib/               api.ts, queryClient.ts, tenant.ts, utils.ts
 ├── components/ui/     shadcn/ui components (generated, then owned by us)
-├── components/layout/ AppShell, Sidebar (nav filtered by role), Topbar
+├── components/layout/ AppShell (top bar + menu filtered by role), nav.ts
 ├── features/<name>/   api.ts (TanStack Query hooks), *Page.tsx, components/
 └── types/             API types shared between features
 ```

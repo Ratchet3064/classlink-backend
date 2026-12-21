@@ -55,7 +55,8 @@ public class InstituteService {
             throw new ConflictException("This address is already taken");
         }
 
-        Institute institute = instituteRepository.save(new Institute(slug, request.instituteName().trim()));
+        Institute institute = instituteRepository.save(
+                new Institute(slug, request.instituteName().trim(), request.studentCodePrefix()));
         try {
             TenantContext.runAs(institute.getId(), () -> userService.createUser(
                     request.ownerName(), request.ownerEmail(), request.ownerPassword(), Role.OWNER));
