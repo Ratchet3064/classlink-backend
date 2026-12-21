@@ -77,7 +77,10 @@ different institutes as separate accounts.
 - F15. Class sessions (actual dates) are generated from the weekly timetable.
 - F16. A door screen marks attendance fast: scan the student card's QR code or type the student
   code. It confirms with the student's name and warns if they are not enrolled or have unpaid fees.
+  A student who is not in the class is **not** marked; one with unpaid fees is marked, with a warning.
 - F17. When a session is closed, enrolled students not marked present are marked absent.
+  If staff forget, the session closes by itself the next night, but only if at least one student was
+  marked. Attendance is Present or Absent (no "late"); the time of arrival is stored and shown.
 - F18. STAFF/OWNER can cancel or move a session (new date, time or hall).
 
 ### 4.5 Notifications (`feat/notifications`)
@@ -101,7 +104,8 @@ different institutes as separate accounts.
 
 ### 4.8 Audit log (built in `feat/classes-students`, used from then on; the OWNER's view comes in `feat/fees`)
 - F29. Sensitive changes are recorded in `audit_log`: who, when, what entity, old and new value,
-  reason. At minimum: fee waived, mark edited, session cancelled/moved, user role/active changed.
+  reason. At minimum: fee waived, mark edited, session cancelled/moved, attendance changed after
+  closing, user role/active changed.
 - F30. OWNER can view the audit log. It is insert-only.
 
 ## 5. AI features (`feat/ai`)

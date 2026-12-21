@@ -56,6 +56,11 @@ Inside a feature package:
   it with a fixed `Clock` (`FeeSchedulerTest`).
 - **Locking:** running numbers and anything two counters could do at once call
   `InstituteService.lockCurrent()` **first** in the transaction, before reading the rows they change.
+  Changes to one session or its attendance start with `SessionService.lockVisible(user, id)` instead
+  (it also checks that the teacher owns the class). When both are needed: institute first, then session.
+- **Sessions:** only `SessionGenerator` creates them. Never change `scheduled_date`/`scheduled_start`:
+  they stop a moved session from being created again. Anything that changes a class's timetable, hall or
+  active flag must call `syncCourse` (under the institute lock).
 - **Security:** every controller method has `@PreAuthorize` (`permitAll()` for public ones, which
   are also listed in `SecurityConfig`). Passwords: BCrypt. Auth: JWT in the `CL_SESSION` httpOnly
   cookie; `JwtAuthFilter` reloads the user each request. Get the user with
@@ -82,8 +87,9 @@ Inside a feature package:
   `host("royal.localhost")` to pick the institute, `xsrf()` for POST/PUT/DELETE,
   `createInstitute(uniqueSlug("x"))` for data, `createUser(institute, role, email)`,
   `login(slug, emailOrStudentCode, password)` for a session cookie, and `getAs/postAs/putAs/deleteAs`
-  plus `createHall`, `createCourse`, `registerStudent`, `enrollStudent`, `invoiceIds`, `payInvoices`
-  for requests. Test institutes have student
+  plus `createHall`, `createCourse`, `registerStudent`, `enrollStudent`, `invoiceIds`, `payInvoices`,
+  `createDailyCourse` (a class held every day, so there is always a session today), `sessionOn` and
+  `scan` for requests. Test institutes have student
   code prefix `TS`, so their first student is `TS-00001`.
   Do NOT use Spring's `csrf()` test helper: it replaces the real CSRF repository for the whole run.
 
@@ -149,8 +155,8 @@ demo-class-link/                  plain folder, NOT a git repo
    Any change near tenancy must keep `TenantIsolationTest` green and add cases if needed.
 2. **Roles** OWNER, STAFF, TEACHER, STUDENT, PARENT. Every controller method has a
    `@PreAuthorize`. Ownership checks (teacher's own classes, parent's own children) live in services.
-3. **Audit.** Sensitive changes (fee waived, marks edited, session cancelled/moved, user role or
-   active flag changed) go through `AuditService` (who, when, old, new, reason).
+3. **Audit.** Sensitive changes (fee waived, marks edited, session cancelled/moved, attendance
+   changed after closing, user role or active flag changed) go through `AuditService` (who, when, old, new, reason).
 4. **AI.** Only in the places listed in `spec.md` section 5. AI never writes to business
    tables; it only creates `ai_draft` rows. Nothing AI-generated is shown to a student or parent
    unless a teacher approved it. Send the AI the minimum data needed.
