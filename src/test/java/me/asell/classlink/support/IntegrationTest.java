@@ -9,6 +9,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.jayway.jsonpath.JsonPath;
 import jakarta.servlet.http.Cookie;
+import java.time.DayOfWeek;
+import java.time.LocalDate;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
@@ -187,6 +189,26 @@ public abstract class IntegrationTest {
             throws Exception {
         return idFrom(postAs(slug, session, "/api/courses", courseBody(name, teacherId, hallId))
                 .andExpect(status().isCreated()), "$.id");
+    }
+
+    /** A class held every day from 00:00 to 23:59, so it always has a session today. */
+    protected Long createDailyCourse(String slug, Cookie session, String name, Long teacherId) throws Exception {
+        Map<String, Object> body = courseBody(name, teacherId, null);
+        body.put("schedule", Arrays.stream(DayOfWeek.values())
+                .map(day -> Map.of("dayOfWeek", day, "startTime", "00:00", "endTime", "23:59")).toList());
+        return idFrom(postAs(slug, session, "/api/courses", body).andExpect(status().isCreated()), "$.id");
+    }
+
+    /** The id of the class's session on the given date. */
+    protected Long sessionOn(String slug, Cookie session, Long courseId, LocalDate date) throws Exception {
+        String json = getAs(slug, session, "/api/sessions?courseId=" + courseId)
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        List<Number> ids = JsonPath.read(json, "$[?(@.date == '" + date + "')].id");
+        return ids.get(0).longValue();
+    }
+
+    protected ResultActions scan(String slug, Cookie session, Long sessionId, String code) throws Exception {
+        return postAs(slug, session, "/api/sessions/" + sessionId + "/scan", Map.of("code", code));
     }
 
     protected static Map<String, Object> courseBody(String name, Long teacherId, Long hallId) {

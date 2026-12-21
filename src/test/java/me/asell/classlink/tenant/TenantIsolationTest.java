@@ -7,6 +7,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import jakarta.servlet.http.Cookie;
+import java.time.LocalDate;
 import java.time.YearMonth;
 import java.time.ZoneId;
 import java.util.List;
@@ -270,6 +271,48 @@ class TenantIsolationTest extends IntegrationTest {
                 Map.of("month", nextMonth.toString())).andExpect(jsonPath("$.created").value(1));
         getAs(nalandaSlug, login(nalandaSlug, ownerEmail(nalandaSlug), PASSWORD), "/api/invoices?month=" + nextMonth)
                 .andExpect(jsonPath("$.totalItems").value(0));
+    }
+
+    // ---- Sessions and attendance (feat/attendance) ----
+
+    @Test
+    void anotherInstitutesSessionsCannotBeSeenOrChanged() throws Exception {
+        Cookie royalOwner = login(royalSlug, ownerEmail(royalSlug), PASSWORD);
+        Cookie nalandaOwner = login(nalandaSlug, ownerEmail(nalandaSlug), PASSWORD);
+        Long nalandaTeacher = createUser(nalanda, Role.TEACHER, "teacher3@nalanda.test");
+        Long nalandaCourse = createDailyCourse(nalandaSlug, nalandaOwner, "Physics", nalandaTeacher);
+        Long nalandaStudent = idFrom(registerStudent(nalandaSlug, nalandaOwner, "Nalanda Kid"), "$.id");
+        enrollStudent(nalandaSlug, nalandaOwner, nalandaStudent, nalandaCourse);
+        LocalDate today = LocalDate.now(ZoneId.of("Asia/Colombo"));
+        String session = "/api/sessions/" + sessionOn(nalandaSlug, nalandaOwner, nalandaCourse, today);
+
+        getAs(royalSlug, royalOwner, "/api/sessions").andExpect(jsonPath("$.length()").value(0));
+        getAs(royalSlug, royalOwner, "/api/sessions?courseId=" + nalandaCourse).andExpect(status().isNotFound());
+        getAs(royalSlug, royalOwner, session).andExpect(status().isNotFound());
+        getAs(royalSlug, royalOwner, session + "/attendance").andExpect(status().isNotFound());
+        postAs(royalSlug, royalOwner, session + "/scan", Map.of("code", "TS-00001")).andExpect(status().isNotFound());
+        putAs(royalSlug, royalOwner, session + "/attendance/" + nalandaStudent, Map.of("status", "PRESENT"))
+                .andExpect(status().isNotFound());
+        putAs(royalSlug, royalOwner, session + "/close", null).andExpect(status().isNotFound());
+        putAs(royalSlug, royalOwner, session + "/cancel", Map.of("reason", "x")).andExpect(status().isNotFound());
+        putAs(royalSlug, royalOwner, session + "/move", Map.of("date", today.plusDays(1).toString(),
+                "startTime", "08:00", "endTime", "10:00", "reason", "x")).andExpect(status().isNotFound());
+        getAs(royalSlug, royalOwner, "/api/students/" + nalandaStudent + "/attendance")
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void aStudentCodeOfAnotherInstituteIsUnknownAtOurDoor() throws Exception {
+        Cookie royalOwner = login(royalSlug, ownerEmail(royalSlug), PASSWORD);
+        Cookie nalandaOwner = login(nalandaSlug, ownerEmail(nalandaSlug), PASSWORD);
+        registerStudent(nalandaSlug, nalandaOwner, "Nalanda Kid"); // TS-00001 there, no such code at royal
+        Long teacher = createUser(royal, Role.TEACHER, "teacher3@royal.test");
+        Long course = createDailyCourse(royalSlug, royalOwner, "Physics", teacher);
+        Long session = sessionOn(royalSlug, royalOwner, course, LocalDate.now(ZoneId.of("Asia/Colombo")));
+
+        scan(royalSlug, royalOwner, session, "TS-00001")
+                .andExpect(jsonPath("$.result").value("UNKNOWN_CODE"))
+                .andExpect(jsonPath("$.studentName").doesNotExist());
     }
 
     @Test
