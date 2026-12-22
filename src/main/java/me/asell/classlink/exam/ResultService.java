@@ -6,11 +6,15 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import me.asell.classlink.ai.AiDraftRepository;
+import me.asell.classlink.ai.AiDraftStatus;
+import me.asell.classlink.ai.AiDraftType;
 import me.asell.classlink.auth.CurrentUser;
 import me.asell.classlink.common.NotFoundException;
 import me.asell.classlink.course.Course;
 import me.asell.classlink.course.CourseService;
 import me.asell.classlink.exam.dto.CourseResults;
+import me.asell.classlink.exam.dto.CourseResults.Summary;
 import me.asell.classlink.exam.dto.PaperResult;
 import me.asell.classlink.student.Enrollment;
 import me.asell.classlink.student.EnrollmentRepository;
@@ -31,16 +35,19 @@ public class ResultService {
     private final EnrollmentRepository enrollmentRepository;
     private final CourseService courseService;
     private final InstituteService instituteService;
+    private final AiDraftRepository aiDraftRepository;
 
     public ResultService(PaperRepository paperRepository, MarkRepository markRepository,
                          StudentRepository studentRepository, EnrollmentRepository enrollmentRepository,
-                         CourseService courseService, InstituteService instituteService) {
+                         CourseService courseService, InstituteService instituteService,
+                         AiDraftRepository aiDraftRepository) {
         this.paperRepository = paperRepository;
         this.markRepository = markRepository;
         this.studentRepository = studentRepository;
         this.enrollmentRepository = enrollmentRepository;
         this.courseService = courseService;
         this.instituteService = instituteService;
+        this.aiDraftRepository = aiDraftRepository;
     }
 
     /** One student in one class, every paper and the rank (the teacher's progress page). */
@@ -112,6 +119,13 @@ public class ResultService {
                     withRank && score != null ? PaperStatistics.rank(score, scores) : null,
                     stats.sat(), own == null ? null : own.getFeedback()));
         }
-        return new CourseResults(course.getId(), course.getName(), student.getId(), student.getFullName(), rows);
+        // Only APPROVED summaries: a draft is never shown outside the teacher's review page.
+        List<Summary> summaries = aiDraftRepository.findByTypeAndStatusAndStudentIdAndCourseIdOrderByMonthDesc(
+                        AiDraftType.PROGRESS_SUMMARY, AiDraftStatus.APPROVED, student.getId(), course.getId())
+                .stream()
+                .map(d -> new Summary(d.getMonth(), d.getContent(), d.getReviewedAt()))
+                .toList();
+        return new CourseResults(course.getId(), course.getName(), student.getId(), student.getFullName(), rows,
+                summaries);
     }
 }
