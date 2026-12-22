@@ -162,13 +162,13 @@ ai_draft -> student / paper
 | `course_schedule` | id, institute_id, course_id, day_of_week, start_time, end_time | |
 | `course_session` | id, institute_id, course_id, session_date, start_time, end_time, hall_id, status, moved, note, scheduled_date, scheduled_start | UNIQUE(course_id, scheduled_date, scheduled_start); status: SCHEDULED, CANCELLED, CLOSED |
 | `enrollment` | id, institute_id, student_id, course_id, enrolled_on, left_on, status | UNIQUE(student_id, course_id); status: ACTIVE, LEFT (rejoining reuses the row) |
-| `fee_invoice` | id, institute_id, student_id, course_id, month, amount, status, waive_reason, payment_id | UNIQUE(student_id, course_id, month); status: UNPAID, PAID, WAIVED |
+| `fee_invoice` | id, institute_id, student_id, course_id, month, amount, status, waive_reason, payment_id, created_at, overdue_notified_at | UNIQUE(student_id, course_id, month); status: UNPAID, PAID, WAIVED |
 | `payment` | id, institute_id, receipt_no, student_id, total, method, paid_at, received_by | UNIQUE(institute_id, receipt_no) |
 | `attendance` | id, institute_id, session_id, student_id, status, method, marked_at, marked_by (NULL = nightly job) | UNIQUE(session_id, student_id); status: PRESENT, ABSENT; method: DOOR, MANUAL, AUTO |
 | `paper` | id, institute_id, course_id, title, held_on, max_marks, created_by | |
 | `mark` | id, institute_id, paper_id, student_id, score, feedback | UNIQUE(paper_id, student_id) |
 | `material` | id, institute_id, course_id, title, file_path, uploaded_by, created_at | |
-| `notification` | id, institute_id, recipient_user_id, type, title, body, read_at, created_at | |
+| `notification` | id, institute_id, recipient_user_id, type, title, body, read_at (NULL = unread), created_at | type: ABSENT, ABSENCE_CORRECTED, FEES_OVERDUE, SESSION_CANCELLED, SESSION_MOVED |
 | `audit_log` | id, institute_id, actor_user_id, action, entity_type, entity_id, old_value (JSON), new_value (JSON), reason, created_at | insert-only |
 | `ai_draft` | id, institute_id, type, student_id, paper_id, input_snapshot (JSON), content, status, created_by, reviewed_by, reviewed_at | status: DRAFT, APPROVED, REJECTED |
 
@@ -243,6 +243,22 @@ that have at least one mark, then creates the missing sessions. A past session w
 open and is shown as "Not marked": the door screen was probably not used, and closing it would report a
 whole class as absent.
 
+**Notifications** (`NotificationService`): one row per message and user, shown under the bell.
+- **Who is told what:** closing a session tells the parent of each absent student; a correction
+  after closing tells the parent again (absent, or "was present after all"); cancelling or moving a
+  session tells every student who was expected and their parents; the nightly fee job (`FeeScheduler`
+  -> `OverdueFeeNotifier`) tells the student and the parent once about invoices that have just become
+  overdue, and stamps them with `overdue_notified_at` so it never repeats.
+- **One notice per login and event:** a parent with two children in a cancelled class gets one
+  notice naming both. Missing or deactivated logins get nothing.
+- **Same transaction:** notices are saved inside the transaction of the change they describe
+  (`Propagation.MANDATORY`). If the change fails, there is no notice either.
+- **Email** sits behind the `EmailSender` interface. `EmailNotifier` sends after the transaction
+  commits (`@TransactionalEventListener(AFTER_COMMIT)`), so a rolled-back change sends nothing, and
+  only to users with an email address. The only implementation, `LogEmailSender`, writes the user id
+  and subject to the log (no address, no text). Real email = one more implementation.
+- Each user only reaches their own notifications: every query filters by the logged-in user's id.
+
 The at-risk score is **not stored**: `RiskScoreService` calculates it from attendance, invoices
 and marks when needed.
 
@@ -267,7 +283,7 @@ me.asell.classlink
 ├── attendance/    Attendance, AttendanceService, AttendanceQueryService, SessionScheduler
 ├── exam/          Paper, Mark
 ├── material/
-├── notification/
+├── notification/  Notification, NotificationService, EmailSender, LogEmailSender, EmailNotifier
 ├── report/
 ├── audit/         AuditLog, AuditService, AuditLogController (owner's page)
 ├── ai/            ClaudeClient, RiskScoreService, AiDraft, AiDraftService, AiController

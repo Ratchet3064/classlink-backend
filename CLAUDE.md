@@ -58,6 +58,10 @@ Inside a feature package:
   `InstituteService.lockCurrent()` **first** in the transaction, before reading the rows they change.
   Changes to one session or its attendance start with `SessionService.lockVisible(user, id)` instead
   (it also checks that the teacher owns the class). When both are needed: institute first, then session.
+- **Notifications:** create them with a `NotificationService` method (one per kind of notice, texts
+  in one place) inside the transaction of the change itself; never send email directly, it goes out
+  after commit through `EmailSender`. Logs get user ids, never email addresses or notice text.
+  A new kind of notice needs a `NotificationType` and a link in the frontend's `features/notifications/links.ts`.
 - **Sessions:** only `SessionGenerator` creates them. Never change `scheduled_date`/`scheduled_start`:
   they stop a moved session from being created again. Anything that changes a class's timetable, hall or
   active flag must call `syncCourse` (under the institute lock).
