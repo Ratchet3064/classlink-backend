@@ -2,6 +2,7 @@ package me.asell.classlink.fee;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.YearMonth;
 import java.util.Collection;
 import java.util.List;
@@ -69,6 +70,31 @@ public interface FeeInvoiceRepository extends JpaRepository<FeeInvoice, Long> {
             order by c.name, c.id
             """)
     List<CourseStatusTotal> totalsByCourseAndStatus(@Param("month") YearMonth month);
+
+    /** Reports: every paid invoice whose payment was taken in [from, to), with its class. */
+    @Query("""
+            select c.id as courseId, c.name as courseName, p.paidAt as paidAt, i.amount as amount
+            from FeeInvoice i join i.payment p join i.course c
+            where p.paidAt >= :from and p.paidAt < :to
+            """)
+    List<PaidInvoice> findPaidBetween(@Param("from") LocalDateTime from, @Param("to") LocalDateTime to);
+
+    /** Reports: unpaid invoices of this month and earlier. FeeRules decides in Java which are overdue. */
+    @Query("""
+            select i from FeeInvoice i join fetch i.course
+            where i.status = me.asell.classlink.fee.InvoiceStatus.UNPAID and i.month <= :month
+            """)
+    List<FeeInvoice> findUnpaidUpTo(@Param("month") YearMonth month);
+
+    interface PaidInvoice {
+        Long getCourseId();
+
+        String getCourseName();
+
+        LocalDateTime getPaidAt();
+
+        BigDecimal getAmount();
+    }
 
     interface CourseStatusTotal {
         Long getCourseId();
