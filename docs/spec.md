@@ -234,3 +234,4 @@ super-admin console, offline mode.
 | 5 | `feat/reports` | both |
 | 6 | `feat/ai` | both |
 | 7 | `feat/demo-data` | both |
+| 8 | `feat/ui-polish` | frontend (backend: docs only) |

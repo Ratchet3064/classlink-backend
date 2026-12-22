@@ -203,4 +203,5 @@ demo-class-link/                  plain folder, NOT a git repo
 
 `feat/setup` -> `feat/auth-tenancy` -> `feat/classes-students` -> `feat/fees` ->
 `feat/attendance` -> `feat/notifications` -> `feat/papers-marks` -> `feat/reports` ->
-`feat/ai` -> `feat/demo-data`. All touch both repos. Details in `spec.md` section 9.
+`feat/ai` -> `feat/demo-data` -> `feat/ui-polish`. All touch both repos (`feat/ui-polish` only the
+backend's docs). Details in `spec.md` section 9.
