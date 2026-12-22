@@ -429,6 +429,21 @@ are skipped (not failed) until the VPS is ready. Test and build jobs always run.
 | key empty | `UnavailableAiWriter` | `GET /api/ai/status` says unavailable; AI buttons are disabled; AI requests answer 503 "AI is not set up". Everything else works. |
 | `APP_AI_FAKE=true` | `SampleAiWriter` | Fixed sample texts, marked "Sample text (no AI was used)", for local demos. |
 
+**Which model, and what it costs.** All four features use `claude-opus-5-5` at low effort (papers:
+medium). Prices per million tokens (input / output): Opus 5.5 $4 / $20, Sonnet 5.5 $2 / $10,
+Haiku 5.5 $0.10 / $0.50. A summary or feedback is under 1,000 tokens in and a few hundred out, so
+**about 1–2 US cents on Opus** (a class of 30 summaries: about 50 cents a month); a paper draft is
+more, roughly 5–15 cents. These are estimates until measured with a real key. Why Opus for now:
+- The money is small next to a teacher's time. These texts go to parents; a wrong fact or a harsh
+  sentence costs a teacher minutes to fix, and that is the real cost.
+- One model means one code path. Server-side refusal fallbacks work on Opus 5.5 and Sonnet 5.5, but
+  not on Haiku 5.5, which would need its own error handling.
+- Low effort already makes Opus cheaper and faster; a cheaper model is the next step only if quality
+  holds when measured.
+When the bill matters (many institutes), first try Sonnet 5.5 for summaries and feedback: change
+`app.ai.model` in `application.yml`, run the same students through both and compare. Haiku only if
+Sonnet is also too expensive, and then with code changes for refusals.
+
 Integration tests replace the writer with `support/FakeAiWriter` (`@Primary`), which records what it
 was sent, so tests prove which facts reach the AI. No test or CI run calls Claude.
 

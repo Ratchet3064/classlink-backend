@@ -171,6 +171,9 @@ Decisions for `feat/ai`:
   approval; each person sees only the explanations they asked for.
 - **No API key yet:** tests use a fake writer and never call Claude. Without `ANTHROPIC_API_KEY` the
   AI buttons say "AI is not set up". `APP_AI_FAKE=true` gives fixed sample texts for local demos.
+- **Model: Claude Opus 5.5 everywhere, for now.** About 1–2 US cents per summary or feedback, so
+  quality for parents matters more than the saving; Sonnet 5.5 is the first thing to try if costs
+  grow (reasons and prices: `architecture.md` section 11).
 - **How well it works:** to be filled in after trying it with a real key.
 
 ## 6. Non-functional requirements
