@@ -1,6 +1,8 @@
 package me.asell.classlink.demo;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.everyItem;
 import static org.hamcrest.Matchers.greaterThan;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.is;
@@ -13,12 +15,14 @@ import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
+import java.time.YearMonth;
 import java.util.List;
 import java.util.Map;
 import me.asell.classlink.support.IntegrationTest;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 
 /**
  * The public demo institutes. They are built once for this class (a build takes a few seconds), as
@@ -36,6 +40,9 @@ class DemoDataTest extends IntegrationTest {
 
     @Autowired
     Clock clock;
+
+    @Value("${app.ai.demo-daily-limit}")
+    int demoLimit;
 
     LocalDateTime threeAm;
 
@@ -63,10 +70,10 @@ class DemoDataTest extends IntegrationTest {
         String dashboard = getAs(VERTEX, owner, "/api/reports/dashboard").andExpect(status().isOk())
                 .andExpect(jsonPath("$.headline.activeStudents").value(92))
                 .andReturn().getResponse().getContentAsString();
-        // Cash came in during each of the last 4 months (the history is 16 weeks).
+        // Cash came in during each of the 6 months on the income chart (the history is 26 weeks).
         List<Number> totals = JsonPath.read(dashboard, "$.income.totals");
-        totals.subList(totals.size() - 4, totals.size() - 1)
-                .forEach(total -> assertThat(new BigDecimal(total.toString())).isPositive());
+        assertThat(totals).hasSize(6)
+                .allSatisfy(total -> assertThat(new BigDecimal(total.toString())).isPositive());
         assertThat(JsonPath.<List<?>>read(dashboard, "$.results")).hasSize(6);
 
         // The rules flag a handful of students: enough to show, not half the institute.
@@ -93,6 +100,40 @@ class DemoDataTest extends IntegrationTest {
         String audit = getAs(VERTEX, owner, "/api/audit-log?page=0").andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
         assertThat(audit).contains("SESSION_CANCELLED", "SESSION_MOVED", "FEE_WAIVED");
+    }
+
+    @Test
+    void theAiPagesHaveApprovedDemoExamplesThatDoNotCountTowardsTheDemoLimit() throws Exception {
+        Cookie teacher = login(VERTEX, "teacher@vertex.example", PASSWORD);
+        String classes = getAs(VERTEX, teacher, "/api/courses").andReturn().getResponse().getContentAsString();
+        Number course = JsonPath.<List<Number>>read(classes, "$[?(@.name == 'Combined Maths - Grade 12')].id").get(0);
+        String month = YearMonth.from(threeAm).minusMonths(1).toString();
+
+        getAs(VERTEX, teacher, "/api/courses/" + course + "/ai-drafts?type=PROGRESS_SUMMARY&month=" + month)
+                .andExpect(jsonPath("$", hasSize(3)))
+                .andExpect(jsonPath("$[*].status", everyItem(is("APPROVED"))))
+                .andExpect(jsonPath("$[*].demoExample", everyItem(is(true))));
+        getAs(VERTEX, teacher, "/api/courses/" + course + "/ai-drafts?type=PAPER")
+                .andExpect(jsonPath("$", hasSize(1)))
+                .andExpect(jsonPath("$[0].content", containsString("Marking guide")));
+        // The demo student sees their summary on My results, marked as an example.
+        Cookie student = login(VERTEX, "VA-00001", PASSWORD);
+        assertThat(getAs(VERTEX, student, "/api/results/mine").andReturn().getResponse().getContentAsString())
+                .contains("\"demoExample\":true");
+
+        // Demo institutes have their own, lower limit; the examples are not counted.
+        getAs(VERTEX, teacher, "/api/ai/status")
+                .andExpect(jsonPath("$.usedToday").value(0))
+                .andExpect(jsonPath("$.dailyLimit").value(demoLimit));
+        Map<String, Object> request = Map.of("topic", "Vectors", "questions", 3, "maxMarks", 30);
+        for (int i = 0; i < demoLimit; i++) {
+            postAs(VERTEX, teacher, "/api/courses/" + course + "/paper-drafts", request).andExpect(status().isCreated());
+        }
+        postAs(VERTEX, teacher, "/api/courses/" + course + "/paper-drafts", request)
+                .andExpect(status().isTooManyRequests());
+        getAs(VERTEX, teacher, "/api/ai/status").andExpect(jsonPath("$.usedToday").value(demoLimit));
+        // The next rebuild clears the visitor drafts.
+        demoDataService.rebuildAll(threeAm);
     }
 
     @Test

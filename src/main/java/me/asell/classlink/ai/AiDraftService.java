@@ -120,8 +120,11 @@ public class AiDraftService {
         });
     }
 
-    /** The month's attendance and released papers in this class. Nothing about other students but averages. */
-    private Map<String, Object> summaryFacts(Course course, Student student, YearMonth month) {
+    /**
+     * The month's attendance and released papers in this class. Nothing about other students but averages.
+     * Public for the demo builder, whose pre-written examples keep the same facts as a real summary.
+     */
+    public Map<String, Object> summaryFacts(Course course, Student student, YearMonth month) {
         LocalDate from = month.atDay(1);
         LocalDate to = month.atEndOfMonth();
         int present = 0;

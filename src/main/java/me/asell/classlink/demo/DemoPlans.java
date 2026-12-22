@@ -57,7 +57,7 @@ final class DemoPlans {
         }
         return new DemoPlan(DemoDataService.VERTEX_SLUG, "Vertex Academy", "VA", "Chaminda Wijesekara", true,
                 List.of("Nuwan Perera", "Sanduni Fernando", "Ruwan Jayawardena", "Malini Rajapakse"),
-                List.of("Hall A", "Hall B", "Hall C"), classes, grades, 16, 20261);
+                List.of("Hall A", "Hall B", "Hall C"), classes, grades, 26, 20261);
     }
 
     static DemoPlan prism() {

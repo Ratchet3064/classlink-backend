@@ -1,5 +1,6 @@
 package me.asell.classlink.demo;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
@@ -7,21 +8,30 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.YearMonth;
+import java.time.format.TextStyle;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Random;
 import java.util.Set;
 import java.util.UUID;
+import me.asell.classlink.ai.AiDraft;
+import me.asell.classlink.ai.AiDraftRepository;
+import me.asell.classlink.ai.AiDraftService;
+import me.asell.classlink.ai.AiDraftType;
+import me.asell.classlink.ai.AiFacts;
 import me.asell.classlink.attendance.Attendance;
 import me.asell.classlink.attendance.AttendanceMethod;
 import me.asell.classlink.attendance.AttendanceRepository;
 import me.asell.classlink.attendance.AttendanceStatus;
 import me.asell.classlink.auth.CurrentUser;
+import me.asell.classlink.common.ConflictException;
 import me.asell.classlink.course.Course;
 import me.asell.classlink.course.CourseRepository;
 import me.asell.classlink.course.CourseSession;
@@ -112,6 +122,9 @@ public class DemoBuilder {
     private final NotificationService notificationService;
     private final OverdueFeeNotifier overdueFeeNotifier;
     private final PasswordEncoder passwordEncoder;
+    private final AiDraftService aiDraftService;
+    private final AiDraftRepository aiDraftRepository;
+    private final ObjectMapper objectMapper;
 
     public DemoBuilder(InstituteService instituteService, UserRepository userRepository,
                        HallRepository hallRepository, CourseRepository courseRepository,
@@ -122,7 +135,11 @@ public class DemoBuilder {
                        MarkRepository markRepository, MaterialRepository materialRepository, FileStorage fileStorage,
                        SessionService sessionService, InvoiceService invoiceService,
                        NotificationService notificationService, OverdueFeeNotifier overdueFeeNotifier,
-                       PasswordEncoder passwordEncoder) {
+                       PasswordEncoder passwordEncoder, AiDraftService aiDraftService,
+                       AiDraftRepository aiDraftRepository, ObjectMapper objectMapper) {
+        this.aiDraftService = aiDraftService;
+        this.aiDraftRepository = aiDraftRepository;
+        this.objectMapper = objectMapper;
         this.instituteService = instituteService;
         this.userRepository = userRepository;
         this.hallRepository = hallRepository;
@@ -178,6 +195,9 @@ public class DemoBuilder {
         createFees(students, office, owner, start, now, random);
         List<Paper> papers = createPapers(plan, courses, teachers, students, presentBySession, now, random);
         addMaterials(institute.getId(), plan, courses, teachers);
+        if (plan.withOffice()) {
+            aiExamples(courses.get(0), teachers.get(plan.classes().get(0).teacher()), students, now);
+        }
         recentNotices(courses, students, papers, presentBySession, today);
         if (plan.withOffice()) {
             changeComingSessions(courses, office, today);
@@ -383,9 +403,12 @@ public class DemoBuilder {
                 if (held == null) {
                     continue;
                 }
-                String topic = classPlan.topics().get(number % classPlan.topics().size());
+                // Each topic once; with a long history the topics come round again as revision papers.
+                List<String> topics = classPlan.topics();
+                String topic = topics.get(number % topics.size());
+                String title = number < topics.size() ? topic + " paper" : "Revision: " + topic;
                 int maxMarks = number % 3 == 2 ? 50 : 100;
-                Paper paper = paperRepository.save(new Paper(course, topic + " paper", held.getDate(), maxMarks, teacher.getId()));
+                Paper paper = paperRepository.save(new Paper(course, title, held.getDate(), maxMarks, teacher.getId()));
                 number++;
 
                 Set<Long> present = presentBySession.getOrDefault(held.getId(), Set.of());
@@ -415,6 +438,59 @@ public class DemoBuilder {
             return DemoNames.pick(DemoNames.FEEDBACK_GOOD, random);
         }
         return DemoNames.pick(percent >= 50 ? DemoNames.FEEDBACK_MIDDLE : DemoNames.FEEDBACK_WEAK, random);
+    }
+
+    // ---- AI examples: pre-written, marked demo_example, already approved by the teacher ----
+
+    /**
+     * Last month's progress summaries for the first few students of the first class (the demo student
+     * VA-00001 among them), and one paper draft, so the AI pages aren't empty. They are written from a
+     * template, not by the AI, carry the demo_example flag (shown as "Demo example") and don't count
+     * towards the daily AI limit. Approved by the class's teacher, like any summary a parent sees.
+     */
+    private void aiExamples(Course course, AppUser teacher, List<DemoStudent> students, LocalDateTime now) {
+        YearMonth month = YearMonth.from(now).minusMonths(1);
+        LocalDateTime approvedAt = month.plusMonths(1).atDay(3).atTime(19, 0);
+        if (approvedAt.isAfter(now)) {
+            approvedAt = now;
+        }
+        List<DemoStudent> inCourse = byCourse(students).getOrDefault(course.getId(), List.of());
+        int written = 0;
+        for (DemoStudent s : inCourse) {
+            if (written == 3) {
+                break;
+            }
+            Map<String, Object> facts;
+            try {
+                facts = aiDraftService.summaryFacts(course, s.student(), month);
+            } catch (ConflictException nothingThatMonth) {
+                continue; // e.g. a student who joined later
+            }
+            AiDraft draft = new AiDraft(AiDraftType.PROGRESS_SUMMARY, course, s.student(), null, month,
+                    "Progress summary, " + month.getMonth().getDisplayName(TextStyle.FULL, Locale.ENGLISH) + " "
+                            + month.getYear(),
+                    AiFacts.json(objectMapper, facts), DemoTexts.progressSummary(facts), teacher.getId());
+            approveExample(draft, teacher, approvedAt);
+            notificationService.progressSummary(s.student(), course, month);
+            written++;
+        }
+
+        Map<String, Object> paperFacts = new LinkedHashMap<>();
+        paperFacts.put("subject", course.getSubject());
+        paperFacts.put("grade", course.getGrade());
+        paperFacts.put("examLevel", AiFacts.examLevel(course.getGrade()));
+        paperFacts.put("topic", DemoTexts.PAPER_TOPIC);
+        paperFacts.put("questions", DemoTexts.PAPER_QUESTIONS);
+        paperFacts.put("maxMarks", DemoTexts.PAPER_MAX_MARKS);
+        paperFacts.put("teacherNotes", null);
+        approveExample(new AiDraft(AiDraftType.PAPER, course, null, null, null, DemoTexts.PAPER_TOPIC,
+                AiFacts.json(objectMapper, paperFacts), DemoTexts.PAPER, teacher.getId()), teacher, approvedAt);
+    }
+
+    private void approveExample(AiDraft draft, AppUser teacher, LocalDateTime approvedAt) {
+        draft.markAsDemoExample();
+        draft.approve(draft.getContent(), teacher.getId(), approvedAt);
+        aiDraftRepository.save(draft);
     }
 
     // ---- materials: two small PDFs ----
