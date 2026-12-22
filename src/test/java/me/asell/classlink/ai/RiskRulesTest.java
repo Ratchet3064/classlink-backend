@@ -53,9 +53,15 @@ class RiskRulesTest {
     void aLowLatestPaperAndABigDropAddUp() {
         Assessment a = RiskRules.assess(new Facts(0, 0, null, paper("32.0"), new BigDecimal("61.5")));
         assertThat(a.score()).isEqualTo(3);
-        assertThat(a.reasons()).containsExactly(
-                "Latest paper (Unit test): 32%",
-                "Latest paper 32% against an earlier average of 61.5%");
+        // One line for the latest paper, even when both paper rules apply.
+        assertThat(a.reasons()).containsExactly("Latest paper (Unit test): 32%, earlier average 61.5%");
+    }
+
+    @Test
+    void aBigDropAloneNamesThePaperToo() {
+        Assessment a = RiskRules.assess(new Facts(0, 0, null, paper("55.0"), new BigDecimal("80.0")));
+        assertThat(a.score()).isEqualTo(1);
+        assertThat(a.reasons()).containsExactly("Latest paper (Unit test): 55%, earlier average 80%");
     }
 
     @Test
