@@ -102,6 +102,8 @@ Inside a feature package:
   `demo = true` and a demo slug. A new tenant table must be added to `DemoDataService.CLEAR_ORDER`
   (children first). The builder uses the app's entities and services (sessions from `SessionGenerator`),
   never native SQL. Changes that could lock visitors out call `DemoGuard.requireNotDemo()`.
+  Texts the builder writes in place of the AI are `ai_draft` rows marked with `markAsDemoExample()`
+  (shown as "Demo example", not counted by `AiDailyLimit`).
 - **Money:** `BigDecimal` / `DECIMAL(10,2)`. **Dates:** `LocalDate` / `LocalTime`, zone Asia/Colombo.
   Inject `Clock` for "now" so tests can control time.
 - **Config:** all secrets via environment variables / `.env`. Add every new variable to `.env.example`.

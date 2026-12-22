@@ -163,7 +163,7 @@ don't exist yet) and rebuilds them every night at 03:00, with dates relative to 
 
 | Institute | Address | What's in it |
 |---|---|---|
-| Vertex Academy | https://vertex.class.asell.me (locally http://vertex.localhost:5173) | 92 students, 6 classes, 4 teachers, 16 weeks of attendance, fees, papers and marks |
+| Vertex Academy | https://vertex.class.asell.me (locally http://vertex.localhost:5173) | 92 students, 6 classes, 4 teachers, 26 weeks of attendance, fees, papers and marks, and a few approved "Demo example" AI texts |
 | Prism Tuition | https://prism.class.asell.me (locally http://prism.localhost:5173) | 10 students, 1 class, 4 weeks: shows that institutes are kept apart |
 
 Every login uses the password `classlink-demo`. The login page has a button for each:
@@ -317,8 +317,10 @@ from `.env` (git-ignored). On the VPS they are in `/opt/classlink/.env`.
 Uploaded materials go to `APP_UPLOAD_DIR` (default `./uploads`). In Docker Compose it is
 `/data/uploads`, the named volume `uploads`, so files survive a new image. Back it up with the database.
 
-AI: `ANTHROPIC_API_KEY` turns it on; `APP_AI_DAILY_LIMIT` (default 100) caps the AI drafts per
-institute per day. The live site also sets `APP_DEMO_DATA=true` for the demo institutes.
+AI: `ANTHROPIC_API_KEY` turns it on; `APP_AI_MODEL` picks the model (default `claude-sonnet-5-5`;
+`claude-opus-5-5` for higher quality at twice the price); `APP_AI_DAILY_LIMIT` (default 100) caps the
+AI drafts per institute per day, and `APP_AI_DEMO_DAILY_LIMIT` (default 20) the demo institutes'.
+The live site also sets `APP_DEMO_DATA=true` for the demo institutes.
 
 > **Updating an existing VPS to `feat/papers-marks`:** `infra/nginx.conf` now allows 25 MB uploads
 > (`client_max_body_size`). Copy it again by hand (step 5 below) and reload nginx; the volume is
