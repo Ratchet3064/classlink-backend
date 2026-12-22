@@ -32,7 +32,7 @@ public class AuditLogQueryService {
     @Transactional(readOnly = true)
     public PageResponse<AuditLogResponse> list(int page) {
         Page<AuditLog> logs = auditLogRepository.findAll(
-                PageRequest.of(Math.max(page, 0), PAGE_SIZE, Sort.by(Sort.Direction.DESC, "id")));
+                PageRequest.of(Math.max(page, 0), PAGE_SIZE, Sort.by(Sort.Direction.DESC, "createdAt", "id")));
 
         // Look up all the names on this page with one query.
         Set<Long> userIds = new HashSet<>();

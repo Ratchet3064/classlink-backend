@@ -30,6 +30,7 @@ import me.asell.classlink.attendance.Attendance;
 import me.asell.classlink.attendance.AttendanceMethod;
 import me.asell.classlink.attendance.AttendanceRepository;
 import me.asell.classlink.attendance.AttendanceStatus;
+import me.asell.classlink.audit.AuditService;
 import me.asell.classlink.auth.CurrentUser;
 import me.asell.classlink.common.ConflictException;
 import me.asell.classlink.course.Course;
@@ -327,6 +328,7 @@ public class DemoBuilder {
         YearMonth current = YearMonth.from(today);
         List<PlannedPayment> payments = new ArrayList<>();
         FeeInvoice toWaive = null;
+        LocalDateTime waivedAt = null;
 
         for (DemoStudent s : students) {
             for (YearMonth month = first; !month.isAfter(current); month = month.plusMonths(1)) {
@@ -347,6 +349,7 @@ public class DemoBuilder {
                 }
                 if (s.index() == 4 && month.equals(first)) { // a scholarship: the first month is waived
                     toWaive = invoices.get(0);
+                    waivedAt = joined.plusDays(2).atTime(10, 20); // the owner decided it in the first week
                     continue;
                 }
                 long monthsBack = ChronoUnit.MONTHS.between(month, current);
@@ -376,7 +379,9 @@ public class DemoBuilder {
         }
         if (toWaive != null) {
             Long id = toWaive.getId();
-            actingAs(owner, () -> invoiceService.waive(id, "Scholarship: first month free"));
+            LocalDateTime at = waivedAt;
+            AuditService.replayAt(at,
+                    () -> actingAs(owner, () -> invoiceService.waive(id, "Scholarship: first month free")));
         }
     }
 
@@ -546,7 +551,8 @@ public class DemoBuilder {
         List<CourseSession> sessions = sessionsInOrder();
         CourseSession toCancel = nextSession(sessions, courses.get(2), today.plusDays(2));
         CourseSession toMove = nextSession(sessions, courses.get(courses.size() - 2), today.plusDays(2));
-        actingAs(office, () -> {
+        // Decided yesterday afternoon, so the audit log doesn't show the night's build time.
+        AuditService.replayAt(today.minusDays(1).atTime(16, 30), () -> actingAs(office, () -> {
             CurrentUser actor = currentUser(office);
             if (toCancel != null) {
                 sessionService.cancel(actor, toCancel.getId(), "The teacher is at an exam marking camp");
@@ -556,7 +562,7 @@ public class DemoBuilder {
                         toMove.getStartTime(), toMove.getEndTime(), toMove.getHall() == null ? null : toMove.getHall().getId(),
                         "The hall is booked for a parents' meeting"));
             }
-        });
+        }));
     }
 
     private static CourseSession nextSession(List<CourseSession> sessions, Course course, LocalDate from) {

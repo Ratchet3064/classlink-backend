@@ -5,7 +5,6 @@ import jakarta.persistence.Entity;
 import jakarta.persistence.Table;
 import java.time.LocalDateTime;
 import me.asell.classlink.common.TenantScopedEntity;
-import org.hibernate.annotations.CreationTimestamp;
 
 /**
  * One sensitive change: who did what to which row, the old and new values (JSON) and why.
@@ -36,7 +35,7 @@ public class AuditLog extends TenantScopedEntity {
     @Column(updatable = false)
     private String reason;
 
-    @CreationTimestamp
+    /** Set by AuditService: now, or for the demo's replayed history the time it happened. */
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;
 
@@ -45,7 +44,8 @@ public class AuditLog extends TenantScopedEntity {
     }
 
     AuditLog(Long actorUserId, String action, String entityType, Long entityId,
-             String oldValue, String newValue, String reason) {
+             String oldValue, String newValue, String reason, LocalDateTime createdAt) {
+        this.createdAt = createdAt;
         this.actorUserId = actorUserId;
         this.action = action;
         this.entityType = entityType;

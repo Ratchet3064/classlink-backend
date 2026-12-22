@@ -517,7 +517,7 @@ institutes can't see each other. Both are fictional. Their logins are on their l
   - past sessions closed with attendance; each student is regular, average or slipping, so about 6 are flagged at risk
   - invoices every month, most paid on realistic dates (receipts numbered in date order), a few overdue
   - a paper every two weeks per class, with marks and some teacher comments (after all topics, "Revision: ..." papers); the newest may still be unreleased
-  - the office cancels and moves a session next week, and the owner waives one invoice: real service calls, so they are audited and send notices
+  - the office cancels and moves a session next week, and the owner waives one invoice: real service calls, so they are audited and send notices. `AuditService.replayAt` dates their audit rows when they "happened" (the waiver in the first week of the history, the session changes yesterday afternoon) instead of at build time; every real request is dated now (`Clock`). The audit page lists newest first by that time
   - absence, results and overdue notices
   - two small PDF materials (`src/main/resources/demo/`)
 - **Pre-written AI examples**, so the AI pages aren't empty: last month's progress summaries for three
