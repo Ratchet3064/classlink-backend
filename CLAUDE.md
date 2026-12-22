@@ -75,13 +75,19 @@ Inside a feature package:
 - **Errors:** throw `NotFoundException`, `BadRequestException`, etc.; `GlobalExceptionHandler`
   turns them into `{ "status", "message" }` JSON (`ApiError`).
 - **Audit:** use `AuditService.record(action, entityType, entityId, old, new, reason)` inside the
-  service's transaction for fee waivers, mark edits, session changes, user changes, e.g.
+  service's transaction for fee waivers, mark edits after release (`MARK_CHANGED`), settings,
+  session changes, user changes, e.g.
   `auditService.record("USER_DEACTIVATED", "app_user", id, Map.of("active", true), Map.of("active", false), null)`.
   The actor is taken from the logged-in user. `audit_log` is insert-only.
 - **Child lists** (e.g. a class's timetable) are replaced as a whole on save: the form sends
   every row; the entity clears its list and adds the new rows (`orphanRemoval = true`).
 - **Ownership** checks live in services: a teacher only gets their own classes
   (`CourseService.findVisible`), a parent only their own children (`TimetableService`).
+- **Files:** only `material/FileStorage` reads or writes the upload folder (`APP_UPLOAD_DIR`), under
+  `<institute id>/<random UUID>`. Never use a user's file name as a path, and serve files only
+  through a controller that checks who may see them.
+- **Marks:** no `mark` row = absent (not 0). Results are calculated, never stored. Students and
+  parents only see papers with `released_at` set.
 - **Money:** `BigDecimal` / `DECIMAL(10,2)`. **Dates:** `LocalDate` / `LocalTime`, zone Asia/Colombo.
   Inject `Clock` for "now" so tests can control time.
 - **Config:** all secrets via environment variables / `.env`. Add every new variable to `.env.example`.

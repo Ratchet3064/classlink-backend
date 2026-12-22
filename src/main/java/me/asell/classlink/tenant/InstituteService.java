@@ -1,6 +1,8 @@
 package me.asell.classlink.tenant;
 
 import java.util.Locale;
+import java.util.Map;
+import me.asell.classlink.audit.AuditService;
 import me.asell.classlink.common.BadRequestException;
 import me.asell.classlink.common.ConflictException;
 import me.asell.classlink.common.NotFoundException;
@@ -17,8 +19,11 @@ public class InstituteService {
 
     private final InstituteRepository instituteRepository;
     private final UserService userService;
+    private final AuditService auditService;
 
-    public InstituteService(InstituteRepository instituteRepository, UserService userService) {
+    public InstituteService(InstituteRepository instituteRepository, UserService userService,
+                            AuditService auditService) {
+        this.auditService = auditService;
         this.instituteRepository = instituteRepository;
         this.userService = userService;
     }
@@ -78,6 +83,18 @@ public class InstituteService {
     public Institute lockCurrent() {
         return instituteRepository.findByIdForUpdate(TenantContext.get())
                 .orElseThrow(() -> new NotFoundException("Institute not found"));
+    }
+
+    /** The owner's settings page. Written to the audit log. */
+    @Transactional
+    public Institute updateSettings(boolean showRank) {
+        Institute institute = getCurrent();
+        if (institute.isShowRank() != showRank) {
+            auditService.record("SETTINGS_CHANGED", "institute", institute.getId(),
+                    Map.of("showRank", institute.isShowRank()), Map.of("showRank", showRank), null);
+            institute.setShowRank(showRank);
+        }
+        return institute;
     }
 
     public Institute getCurrent() {

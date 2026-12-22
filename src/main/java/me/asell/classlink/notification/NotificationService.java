@@ -14,6 +14,7 @@ import java.util.Map;
 import me.asell.classlink.common.NotFoundException;
 import me.asell.classlink.common.PageResponse;
 import me.asell.classlink.course.CourseSession;
+import me.asell.classlink.exam.Paper;
 import me.asell.classlink.fee.FeeInvoice;
 import me.asell.classlink.notification.EmailNotifier.NotificationSaved;
 import me.asell.classlink.notification.dto.NotificationResponse;
@@ -93,6 +94,17 @@ public class NotificationService {
         }
     }
 
+    /** Marks are released: to the students who sat the paper and their parents. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void resultsReleased(Paper paper, List<Student> students) {
+        String course = paper.getCourse().getName();
+        for (Recipient r : studentsAndParents(students)) {
+            notify(r.user(), NotificationType.RESULTS_RELEASED, "Results: " + course,
+                    "%s results for %s (%s, %s) are out.".formatted(
+                            r.possessive(), paper.getTitle(), course, DAY.format(paper.getHeldOn())));
+        }
+    }
+
     /** F20: one notice per student, to the student and the parent, listing the overdue invoices. */
     @Transactional(propagation = Propagation.MANDATORY)
     public void feesOverdue(Student student, List<FeeInvoice> invoices) {
@@ -159,9 +171,13 @@ public class NotificationService {
     /** A student's own login, or a parent with the names of their children in this list. */
     private record Recipient(AppUser user, List<String> children) {
 
-        /** "Your class" for the student; "Kasun's class" or "Kasun and Dilini's class" for a parent. */
+        /** "Your" for the student; "Kasun's" or "Kasun and Dilini's" for a parent. */
+        String possessive() {
+            return children.isEmpty() ? "Your" : String.join(" and ", children) + "'s";
+        }
+
         String whose() {
-            return children.isEmpty() ? "Your class" : String.join(" and ", children) + "'s class";
+            return possessive() + " class";
         }
     }
 
