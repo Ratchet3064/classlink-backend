@@ -6,5 +6,6 @@ public enum NotificationType {
     ABSENCE_CORRECTED,
     FEES_OVERDUE,
     SESSION_CANCELLED,
-    SESSION_MOVED
+    SESSION_MOVED,
+    RESULTS_RELEASED
 }
