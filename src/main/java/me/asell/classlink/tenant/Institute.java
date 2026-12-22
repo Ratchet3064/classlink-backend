@@ -93,6 +93,10 @@ public class Institute {
         return phone;
     }
 
+    public void setShowRank(boolean showRank) {
+        this.showRank = showRank;
+    }
+
     public boolean isShowRank() {
         return showRank;
     }
