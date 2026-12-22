@@ -28,6 +28,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
+import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
@@ -48,6 +49,7 @@ import org.testcontainers.junit.jupiter.Testcontainers;
 @SpringBootTest
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
+@Import(FakeAiWriter.Config.class) // the AI is always the fake in tests
 @Testcontainers(disabledWithoutDocker = true)
 public abstract class IntegrationTest {
 
@@ -74,9 +76,13 @@ public abstract class IntegrationTest {
     @Autowired
     protected ObjectMapper objectMapper;
 
+    @Autowired
+    protected FakeAiWriter fakeAi;
+
     @AfterEach
     void clearTenant() {
         TenantContext.clear();
+        fakeAi.setAvailable(true);
     }
 
     /** Sends the request to the given host, e.g. "royal.localhost" (like the browser would). */
