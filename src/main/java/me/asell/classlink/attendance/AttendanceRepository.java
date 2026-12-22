@@ -43,6 +43,25 @@ public interface AttendanceRepository extends JpaRepository<Attendance, Long> {
             """)
     List<DayCount> countClosedBetween(@Param("from") LocalDate from, @Param("to") LocalDate to);
 
+    /** AI facts: sessions per student, class and status, for closed sessions between two dates. */
+    @Query("""
+            select a.student.id as studentId, s.course.id as courseId, a.status as status, count(a) as sessions
+            from Attendance a join a.session s
+            where s.status = me.asell.classlink.course.SessionStatus.CLOSED and s.date between :from and :to
+            group by a.student.id, s.course.id, a.status
+            """)
+    List<StudentCount> countClosedByStudentBetween(@Param("from") LocalDate from, @Param("to") LocalDate to);
+
+    interface StudentCount {
+        Long getStudentId();
+
+        Long getCourseId();
+
+        AttendanceStatus getStatus();
+
+        long getSessions();
+    }
+
     interface DayCount {
         Long getCourseId();
 
