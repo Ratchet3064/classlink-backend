@@ -123,7 +123,7 @@ public class ResultService {
         List<Summary> summaries = aiDraftRepository.findByTypeAndStatusAndStudentIdAndCourseIdOrderByMonthDesc(
                         AiDraftType.PROGRESS_SUMMARY, AiDraftStatus.APPROVED, student.getId(), course.getId())
                 .stream()
-                .map(d -> new Summary(d.getMonth(), d.getContent(), d.getReviewedAt()))
+                .map(d -> new Summary(d.getMonth(), d.getContent(), d.getReviewedAt(), d.isDemoExample()))
                 .toList();
         return new CourseResults(course.getId(), course.getName(), student.getId(), student.getFullName(), rows,
                 summaries);

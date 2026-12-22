@@ -59,6 +59,10 @@ public class AiDraft extends TenantScopedEntity {
     @Column(nullable = false, length = 10)
     private AiDraftStatus status = AiDraftStatus.DRAFT;
 
+    /** Written in advance for the demo institute, not by the AI (see demo/DemoBuilder). */
+    @Column(name = "demo_example", nullable = false, updatable = false)
+    private boolean demoExample = false;
+
     @Column(name = "created_by", nullable = false, updatable = false)
     private Long createdBy;
 
@@ -88,6 +92,15 @@ public class AiDraft extends TenantScopedEntity {
         this.inputSnapshot = inputSnapshot;
         this.content = content;
         this.createdBy = createdBy;
+    }
+
+    /** Only the demo builder calls this, before saving its pre-written examples. */
+    public void markAsDemoExample() {
+        this.demoExample = true;
+    }
+
+    public boolean isDemoExample() {
+        return demoExample;
     }
 
     public boolean isDraft() {

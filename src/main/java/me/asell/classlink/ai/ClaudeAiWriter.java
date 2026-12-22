@@ -19,8 +19,8 @@ import org.slf4j.LoggerFactory;
  * The only class that talks to Claude (Anthropic's official Java SDK).
  *
  * One request per text: the instructions go in the system prompt, the facts (JSON) in the user
- * message. Server-side fallbacks are on: if the model declines a request, Anthropic retries it on a
- * fallback model instead of failing. Logs never contain the facts or the text, only token counts.
+ * message. Server-side fallbacks are on (Opus and Sonnet models): if the model declines a request,
+ * Anthropic retries it on a fallback model instead of failing. Logs never contain the facts or the text, only token counts.
  */
 public class ClaudeAiWriter implements AiWriter {
 
@@ -28,7 +28,9 @@ public class ClaudeAiWriter implements AiWriter {
 
     private final AnthropicClient client;
     private final String model;
+    private final boolean withFallbacks;
 
+    /** {@code model} comes from APP_AI_MODEL, e.g. claude-sonnet-5-5 (the default) or claude-opus-5-5. */
     public ClaudeAiWriter(String apiKey, String model) {
         this.client = AnthropicOkHttpClient.builder()
                 .apiKey(apiKey)
@@ -36,6 +38,8 @@ public class ClaudeAiWriter implements AiWriter {
                 .maxRetries(1)
                 .build();
         this.model = model;
+        // Server-side fallbacks exist for the Opus and Sonnet models, not for Haiku.
+        this.withFallbacks = !model.contains("haiku");
     }
 
     @Override
@@ -46,7 +50,7 @@ public class ClaudeAiWriter implements AiWriter {
     @Override
     public String write(AiDraftType type, String instructions, String input) {
         boolean paper = type == AiDraftType.PAPER;
-        MessageCreateParams params = MessageCreateParams.builder()
+        MessageCreateParams.Builder builder = MessageCreateParams.builder()
                 .model(model)
                 // The limit covers the model's thinking too, so it is well above the text's length.
                 .maxTokens(paper ? 16000L : 4000L)
@@ -54,11 +58,12 @@ public class ClaudeAiWriter implements AiWriter {
                 .outputConfig(BetaOutputConfig.builder()
                         .effort(paper ? BetaOutputConfig.Effort.MEDIUM : BetaOutputConfig.Effort.LOW)
                         .build())
-                .fallbacksDefault()
-                .addBeta(AnthropicBeta.SERVER_SIDE_FALLBACK_2026_07_01)
                 .system(instructions)
-                .addUserMessage(input)
-                .build();
+                .addUserMessage(input);
+        if (withFallbacks) {
+            builder.fallbacksDefault().addBeta(AnthropicBeta.SERVER_SIDE_FALLBACK_2026_07_01);
+        }
+        MessageCreateParams params = builder.build();
         BetaMessage response;
         try {
             response = client.beta().messages().create(params);

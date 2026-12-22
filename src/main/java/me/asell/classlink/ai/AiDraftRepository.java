@@ -40,6 +40,6 @@ public interface AiDraftRepository extends JpaRepository<AiDraft, Long> {
     List<AiDraft> findByTypeAndStatusAndStudentIdAndCourseIdOrderByMonthDesc(
             AiDraftType type, AiDraftStatus status, Long studentId, Long courseId);
 
-    /** Drafts saved since this moment, of every type (the daily AI limit). */
-    long countByCreatedAtGreaterThanEqual(LocalDateTime since);
+    /** AI drafts saved since this moment, of every type, not counting the demo's examples (the daily AI limit). */
+    long countByCreatedAtGreaterThanEqualAndDemoExampleFalse(LocalDateTime since);
 }

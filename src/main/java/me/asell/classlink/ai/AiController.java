@@ -30,16 +30,19 @@ public class AiController {
 
     private final AiDraftService aiDraftService;
     private final AiWriter aiWriter;
+    private final AiDailyLimit aiDailyLimit;
 
-    public AiController(AiDraftService aiDraftService, AiWriter aiWriter) {
+    public AiController(AiDraftService aiDraftService, AiWriter aiWriter, AiDailyLimit aiDailyLimit) {
         this.aiDraftService = aiDraftService;
         this.aiWriter = aiWriter;
+        this.aiDailyLimit = aiDailyLimit;
     }
 
     @GetMapping("/api/ai/status")
     @PreAuthorize("isAuthenticated()")
     public AiStatus status() {
-        return new AiStatus(aiWriter.available(), aiWriter.sample());
+        AiDailyLimit.Usage usage = aiDailyLimit.usage();
+        return new AiStatus(aiWriter.available(), aiWriter.sample(), usage.used(), usage.limit());
     }
 
     @PostMapping("/api/courses/{courseId}/students/{studentId}/summaries")
