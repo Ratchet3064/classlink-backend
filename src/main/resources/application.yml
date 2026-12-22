@@ -47,3 +47,9 @@ app:
   cookie-secure: ${APP_COOKIE_SECURE:true}
   # Where uploaded class materials are stored (a Docker volume in production)
   upload-dir: ${APP_UPLOAD_DIR:./uploads}
+  ai:
+    # Anthropic API key. Empty = AI is off: the AI buttons are disabled, everything else works.
+    api-key: ${ANTHROPIC_API_KEY:}
+    model: claude-opus-5-5
+    # true = fixed sample texts instead of the AI, to try the AI pages without a key. Never in production.
+    fake: ${APP_AI_FAKE:false}

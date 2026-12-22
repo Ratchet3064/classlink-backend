@@ -2,6 +2,7 @@ package me.asell.classlink.common;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
+import me.asell.classlink.ai.AiUnavailableException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -34,6 +35,12 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(ConflictException.class)
     ResponseEntity<ApiError> conflict(ConflictException e) {
         return error(HttpStatus.CONFLICT, e.getMessage());
+    }
+
+    /** The AI couldn't write a text (no key, API down, declined). Nothing was saved. */
+    @ExceptionHandler(AiUnavailableException.class)
+    ResponseEntity<ApiError> aiUnavailable(AiUnavailableException e) {
+        return error(HttpStatus.SERVICE_UNAVAILABLE, e.getMessage());
     }
 
     /** A unique constraint in the database stopped a duplicate (e.g. two sign-ups racing for one slug). */
