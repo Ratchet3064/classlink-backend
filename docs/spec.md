@@ -122,6 +122,13 @@ Decisions for `feat/papers-marks`:
 ### 4.7 Reports (`feat/reports`)
 - F28. OWNER dashboard: income per class (per month), unpaid fees, attendance trends, results by class.
 
+Decisions for `feat/reports`:
+- **Income is cash received,** counted in the month it was paid (matches the till and the receipts).
+- **Fixed range:** the last 6 months including this one; attendance per week for the last 12 weeks.
+  No date pickers or exports.
+- **Owner only.** Office staff keep the Fees page; teachers see nothing of it.
+- **On the owner's home page:** four headline figures and the charts, with the quick links below.
+
 ### 4.8 Audit log (built in `feat/classes-students`, used from then on; the OWNER's view comes in `feat/fees`)
 - F29. Sensitive changes are recorded in `audit_log`: who, when, what entity, old and new value,
   reason. At minimum: fee waived, mark edited, session cancelled/moved, attendance changed after

@@ -121,6 +121,12 @@ can't see or use another's students, classes, halls, teachers or parents.
   `APP_UPLOAD_DIR/<institute id>/<random name>` and downloaded only through the API, which checks who
   may see them. Locally that is `./uploads` (git-ignored); on the VPS the Docker volume `uploads`.
 
+## Owner reports
+
+The owner's home page shows cash received per class and month (by payment date), unpaid and overdue
+fees, weekly attendance from closed sessions, and results by class. Everything is calculated on each
+request by `ReportService`; nothing is stored.
+
 Details: [`docs/architecture.md`](docs/architecture.md), section 5.
 
 ## API so far
@@ -194,6 +200,7 @@ Details: [`docs/architecture.md`](docs/architecture.md), section 5.
 | DELETE | `/api/materials/{id}` | OWNER, own TEACHER | delete row and file |
 | GET | `/api/materials/mine` | STUDENT, PARENT | materials of own or children's classes |
 | PUT | `/api/institute/settings` | OWNER | `{"showRank": true}` (audited) |
+| GET | `/api/reports/dashboard` | OWNER | income, unpaid fees, attendance and results for the home page |
 | GET | `/api/audit-log?page=` | OWNER | who changed what and why, 50 per page |
 
 Errors are always JSON: `{"status": 400, "message": "...", "fieldErrors": {...}}`.
@@ -225,6 +232,7 @@ src/main/java/me/asell/classlink/
   notification/ Notification, NotificationService (all notice texts), EmailSender, LogEmailSender
   exam/       Paper, Mark, PaperService (grid, release), ResultService, PaperStatistics (average, rank)
   material/   Material, MaterialService, FileStorage (the only class that touches the upload folder)
+  report/     ReportService (owner dashboard, calculated on request), ReportController
   health/     HealthController
 src/main/resources/
   application.yml
