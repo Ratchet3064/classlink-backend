@@ -1,17 +1,24 @@
 package me.asell.classlink.tenant;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import jakarta.servlet.http.Cookie;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
+import me.asell.classlink.material.Material;
+import me.asell.classlink.material.MaterialRepository;
 import me.asell.classlink.notification.Notification;
 import me.asell.classlink.notification.NotificationRepository;
 import me.asell.classlink.support.IntegrationTest;
@@ -21,7 +28,10 @@ import me.asell.classlink.user.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.MediaType;
+import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.test.web.servlet.ResultActions;
 
 /**
  * Proves that one institute can never see or use another institute's data.
@@ -341,6 +351,84 @@ class TenantIsolationTest extends IntegrationTest {
         assertThat(TenantContext.runAs(royal.getId(), () -> notifications.findById(notice))).isEmpty();
         List<Notification> nalandaNotices = TenantContext.runAs(nalanda.getId(), notifications::findAll);
         assertThat(nalandaNotices).singleElement().matches(n -> n.getInstituteId().equals(nalanda.getId()) && n.getReadAt() == null);
+    }
+
+    // ---- Papers, marks, results and materials (feat/papers-marks) ----
+
+    @Test
+    void anotherInstitutesPapersMarksAndResultsCannotBeSeenOrChanged() throws Exception {
+        Cookie nalandaOwner = login(nalandaSlug, ownerEmail(nalandaSlug), PASSWORD);
+        Long course = createDailyCourse(nalandaSlug, nalandaOwner, "Physics",
+                createUser(nalanda, Role.TEACHER, "teacher4@nalanda.test"));
+        Long student = idFrom(registerStudent(nalandaSlug, nalandaOwner, "Nalanda Kid"), "$.id");
+        enrollStudent(nalandaSlug, nalandaOwner, student, course);
+        String today = LocalDate.now(ZoneId.of("Asia/Colombo")).toString();
+        Long paper = idFrom(postAs(nalandaSlug, nalandaOwner, "/api/courses/" + course + "/papers",
+                Map.of("title", "Unit test 1", "heldOn", today, "maxMarks", 50))
+                .andExpect(status().isCreated()), "$.id");
+        Map<String, Object> marks = Map.of("marks", List.of(Map.of("studentId", student, "score", 40)));
+        putAs(nalandaSlug, nalandaOwner, "/api/papers/" + paper + "/marks", marks).andExpect(status().isOk());
+
+        Cookie royalOwner = login(royalSlug, ownerEmail(royalSlug), PASSWORD);
+        getAs(royalSlug, royalOwner, "/api/courses/" + course + "/papers").andExpect(status().isNotFound());
+        postAs(royalSlug, royalOwner, "/api/courses/" + course + "/papers",
+                Map.of("title", "Mine", "heldOn", today, "maxMarks", 50)).andExpect(status().isNotFound());
+        getAs(royalSlug, royalOwner, "/api/papers/" + paper).andExpect(status().isNotFound());
+        putAs(royalSlug, royalOwner, "/api/papers/" + paper,
+                Map.of("title", "Mine", "heldOn", today, "maxMarks", 50)).andExpect(status().isNotFound());
+        getAs(royalSlug, royalOwner, "/api/papers/" + paper + "/marks").andExpect(status().isNotFound());
+        putAs(royalSlug, royalOwner, "/api/papers/" + paper + "/marks", marks).andExpect(status().isNotFound());
+        putAs(royalSlug, royalOwner, "/api/papers/" + paper + "/release", null).andExpect(status().isNotFound());
+        mockMvc.perform(delete("/api/papers/" + paper).with(host(royalSlug + ".localhost")).with(xsrf())
+                .cookie(royalOwner)).andExpect(status().isNotFound());
+        getAs(royalSlug, royalOwner, "/api/courses/" + course + "/students/" + student + "/results")
+                .andExpect(status().isNotFound());
+        getAs(royalSlug, royalOwner, "/api/students/" + student + "/results").andExpect(status().isNotFound());
+
+        // Nothing changed at nalanda.
+        getAs(nalandaSlug, nalandaOwner, "/api/papers/" + paper + "/marks")
+                .andExpect(jsonPath("$.paper.title").value("Unit test 1"))
+                .andExpect(jsonPath("$.paper.released").value(false))
+                .andExpect(jsonPath("$.rows[0].score").value(40));
+    }
+
+    @Test
+    void anotherInstitutesMaterialsCannotBeListedDownloadedOrDeleted(
+            @Autowired MaterialRepository materials, @Value("${app.upload-dir}") String uploadDir) throws Exception {
+        Cookie nalandaOwner = login(nalandaSlug, ownerEmail(nalandaSlug), PASSWORD);
+        Long nalandaCourse = createCourse(nalandaSlug, nalandaOwner, "Physics",
+                createUser(nalanda, Role.TEACHER, "teacher4@nalanda.test"), null);
+        Long nalandaMaterial = idFrom(upload(nalandaSlug, nalandaOwner, nalandaCourse), "$.id");
+        Cookie royalOwner = login(royalSlug, ownerEmail(royalSlug), PASSWORD);
+        Long royalCourse = createCourse(royalSlug, royalOwner, "Maths",
+                createUser(royal, Role.TEACHER, "teacher4@royal.test"), null);
+        Long royalMaterial = idFrom(upload(royalSlug, royalOwner, royalCourse), "$.id");
+
+        getAs(royalSlug, royalOwner, "/api/courses/" + nalandaCourse + "/materials").andExpect(status().isNotFound());
+        upload(royalSlug, royalOwner, nalandaCourse).andExpect(status().isNotFound());
+        getAs(royalSlug, royalOwner, "/api/materials/" + nalandaMaterial + "/file").andExpect(status().isNotFound());
+        mockMvc.perform(delete("/api/materials/" + nalandaMaterial).with(host(royalSlug + ".localhost"))
+                .with(xsrf()).cookie(royalOwner)).andExpect(status().isNotFound());
+
+        // Each file sits in its own institute's folder, and only there.
+        Material nalandaRow = TenantContext.runAs(nalanda.getId(), () -> materials.findById(nalandaMaterial))
+                .orElseThrow();
+        Material royalRow = TenantContext.runAs(royal.getId(), () -> materials.findById(royalMaterial))
+                .orElseThrow();
+        Path root = Path.of(uploadDir);
+        assertThat(root.resolve(nalanda.getId().toString()).resolve(nalandaRow.getStorageKey())).exists();
+        assertThat(root.resolve(royal.getId().toString()).resolve(royalRow.getStorageKey())).exists();
+        assertThat(root.resolve(royal.getId().toString()).resolve(nalandaRow.getStorageKey())).doesNotExist();
+        assertThat(Files.exists(root.resolve(nalanda.getId().toString()).resolve(royalRow.getStorageKey())))
+                .isFalse();
+    }
+
+    private ResultActions upload(String slug, Cookie user, Long courseId) throws Exception {
+        byte[] pdf = "%PDF-1.7\nnotes".getBytes(StandardCharsets.US_ASCII);
+        return mockMvc.perform(multipart("/api/courses/" + courseId + "/materials")
+                .file(new MockMultipartFile("file", "notes.pdf", "application/pdf", pdf))
+                .param("title", "Notes")
+                .with(host(slug + ".localhost")).with(xsrf()).cookie(user));
     }
 
     @Test
