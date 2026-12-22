@@ -90,6 +90,14 @@ different institutes as separate accounts.
 - F22. Notifications appear in the app (bell icon and list). Email delivery sits behind an
   interface and can be switched on; SMS is future work.
 
+Decisions for `feat/notifications`:
+- Overdue fees are reported **once per invoice**, the night after the due date, in one notice per
+  child listing the overdue classes. There are no repeated reminders; My fees keeps showing them.
+- When staff correct attendance after closing, the parent gets a follow-up ("was present after all",
+  or an absence notice), so no wrong message is left standing.
+- Email is an interface whose only implementation writes to the server log; the app's own list is
+  the real channel for now. Only students and parents get notices.
+
 ### 4.6 Papers, marks and materials (`feat/papers-marks`)
 - F23. Teachers create papers for a class (title, date, max marks).
 - F24. Teachers enter marks in a grid, with optional per-student feedback. **Editing a saved mark

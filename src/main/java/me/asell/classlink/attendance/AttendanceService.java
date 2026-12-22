@@ -24,6 +24,7 @@ import me.asell.classlink.course.SessionStatus;
 import me.asell.classlink.course.dto.SessionResponse;
 import me.asell.classlink.fee.FeeStatus;
 import me.asell.classlink.fee.InvoiceService;
+import me.asell.classlink.notification.NotificationService;
 import me.asell.classlink.student.Enrollment;
 import me.asell.classlink.student.EnrollmentRepository;
 import me.asell.classlink.student.Student;
@@ -46,12 +47,13 @@ public class AttendanceService {
     private final SessionService sessionService;
     private final InvoiceService invoiceService;
     private final AuditService auditService;
+    private final NotificationService notificationService;
     private final Clock clock;
 
     public AttendanceService(AttendanceRepository attendanceRepository, CourseSessionRepository sessionRepository,
                              EnrollmentRepository enrollmentRepository, StudentRepository studentRepository,
                              SessionService sessionService, InvoiceService invoiceService,
-                             AuditService auditService, Clock clock) {
+                             AuditService auditService, NotificationService notificationService, Clock clock) {
         this.attendanceRepository = attendanceRepository;
         this.sessionRepository = sessionRepository;
         this.enrollmentRepository = enrollmentRepository;
@@ -59,6 +61,7 @@ public class AttendanceService {
         this.sessionService = sessionService;
         this.invoiceService = invoiceService;
         this.auditService = auditService;
+        this.notificationService = notificationService;
         this.clock = clock;
     }
 
@@ -126,6 +129,12 @@ public class AttendanceService {
         if (session.getStatus() == SessionStatus.CLOSED) {
             auditService.record("ATTENDANCE_CHANGED", "attendance", attendance.getId(),
                     auditValue(attendance, before), auditValue(attendance, status), null);
+            // The parent was told about the absence when the session closed: tell them what changed.
+            if (status == AttendanceStatus.ABSENT) {
+                notificationService.absent(student, session);
+            } else if (before == AttendanceStatus.ABSENT) {
+                notificationService.absenceCorrected(student, session);
+            }
         }
         return RosterEntry.marked(attendance);
     }
@@ -163,6 +172,10 @@ public class AttendanceService {
             mark(new Attendance(session, student), AttendanceStatus.ABSENT, AttendanceMethod.AUTO, userId);
         }
         session.close();
+        // Everyone absent now, also those marked absent by hand before closing, is told once, here.
+        attendanceRepository.findBySessionWithStudent(session.getId()).stream()
+                .filter(a -> a.getStatus() == AttendanceStatus.ABSENT)
+                .forEach(a -> notificationService.absent(a.getStudent(), session));
     }
 
     private List<Student> notMarkedYet(CourseSession session) {

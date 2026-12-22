@@ -52,6 +52,9 @@ Then run the frontend (`npm run dev` in classlink-frontend):
    and scan or type `RC-00001`, then close the session; whoever wasn't scanned is marked absent. Move
    or cancel another session, and look at the student's Timetable and My attendance. (No session
    today? Add a timetable slot for today to the class.)
+7. Log in as the parent of a student who was absent: the bell shows the absence notice. Cancelling or
+   moving a session also notifies the class's students and parents. The backend log shows a line per
+   email that would have been sent.
 
 ## How multi-tenancy works
 
@@ -98,6 +101,13 @@ can't see or use another's students, classes, halls, teachers or parents.
 - **Closing** a session marks everyone else absent. Forgotten sessions close themselves the next
   night, unless nobody was marked at all.
 - **Cancelling, moving,** and correcting attendance after closing are written to the audit log.
+
+## Notifications
+
+- Parents hear about absences (and corrections), students and parents about cancelled and moved
+  sessions, and, once per invoice, about overdue fees (nightly, in `FeeScheduler`).
+- A notice is saved in the same transaction as the change it describes. Email goes through the
+  `EmailSender` interface after the transaction commits; for now it only writes a log line.
 
 Details: [`docs/architecture.md`](docs/architecture.md), section 5.
 
@@ -155,6 +165,9 @@ Details: [`docs/architecture.md`](docs/architecture.md), section 5.
 | PUT | `/api/sessions/{id}/close` | OWNER, STAFF, own TEACHER | close: everyone not marked becomes absent |
 | GET | `/api/students/{id}/attendance` | OWNER, STAFF | a student's attendance per class |
 | GET | `/api/attendance/mine` | STUDENT, PARENT | own attendance, or each child's |
+| GET | `/api/notifications?page=` | logged in | own notifications, newest first, 20 per page |
+| GET | `/api/notifications/unread-count` | logged in | the number on the bell |
+| PUT | `/api/notifications/{id}/read`, `/read-all` | logged in | mark own notifications as read |
 | GET | `/api/audit-log?page=` | OWNER | who changed what and why, 50 per page |
 
 Errors are always JSON: `{"status": 400, "message": "...", "fieldErrors": {...}}`.
@@ -183,6 +196,7 @@ src/main/java/me/asell/classlink/
   student/    Student, StudentCodeService, Enrollment, TimetableService, StudentController
   fee/        FeeInvoice, Payment, InvoiceService, PaymentService, FeeScheduler (nightly job)
   attendance/ Attendance, AttendanceService (scan, mark, close), SessionScheduler (nightly job)
+  notification/ Notification, NotificationService (all notice texts), EmailSender, LogEmailSender
   health/     HealthController
 src/main/resources/
   application.yml

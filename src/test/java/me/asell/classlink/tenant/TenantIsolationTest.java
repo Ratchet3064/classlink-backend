@@ -12,6 +12,8 @@ import java.time.YearMonth;
 import java.time.ZoneId;
 import java.util.List;
 import java.util.Map;
+import me.asell.classlink.notification.Notification;
+import me.asell.classlink.notification.NotificationRepository;
 import me.asell.classlink.support.IntegrationTest;
 import me.asell.classlink.user.AppUser;
 import me.asell.classlink.user.Role;
@@ -313,6 +315,32 @@ class TenantIsolationTest extends IntegrationTest {
         scan(royalSlug, royalOwner, session, "TS-00001")
                 .andExpect(jsonPath("$.result").value("UNKNOWN_CODE"))
                 .andExpect(jsonPath("$.studentName").doesNotExist());
+    }
+
+    @Test
+    void anotherInstitutesNotificationsCannotBeSeenOrMarked(
+            @Autowired NotificationRepository notifications) throws Exception {
+        Cookie nalandaOwner = login(nalandaSlug, ownerEmail(nalandaSlug), PASSWORD);
+        Long parent = createUser(nalanda, Role.PARENT, "parent@nalanda.test");
+        Long course = createDailyCourse(nalandaSlug, nalandaOwner, "Physics",
+                createUser(nalanda, Role.TEACHER, "teacher3@nalanda.test"));
+        Long student = idFrom(registerStudent(nalandaSlug, nalandaOwner, Map.of("student", studentDetails("Kid"),
+                "parent", Map.of("existingParentId", parent))), "$.id");
+        enrollStudent(nalandaSlug, nalandaOwner, student, course);
+        Long session = sessionOn(nalandaSlug, nalandaOwner, course, LocalDate.now(ZoneId.of("Asia/Colombo")));
+        putAs(nalandaSlug, nalandaOwner, "/api/sessions/" + session + "/close", null).andExpect(status().isOk());
+        Long notice = TenantContext.runAs(nalanda.getId(), notifications::findAll).get(0).getId();
+
+        // A royal parent with the same email is another account and sees nothing.
+        createUser(royal, Role.PARENT, "parent@nalanda.test");
+        Cookie royalParent = login(royalSlug, "parent@nalanda.test", PASSWORD);
+        getAs(royalSlug, royalParent, "/api/notifications").andExpect(jsonPath("$.totalItems").value(0));
+        getAs(royalSlug, royalParent, "/api/notifications/unread-count").andExpect(jsonPath("$.count").value(0));
+        putAs(royalSlug, royalParent, "/api/notifications/" + notice + "/read", null)
+                .andExpect(status().isNotFound());
+        assertThat(TenantContext.runAs(royal.getId(), () -> notifications.findById(notice))).isEmpty();
+        List<Notification> nalandaNotices = TenantContext.runAs(nalanda.getId(), notifications::findAll);
+        assertThat(nalandaNotices).singleElement().matches(n -> n.getInstituteId().equals(nalanda.getId()) && n.getReadAt() == null);
     }
 
     @Test
