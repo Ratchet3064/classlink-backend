@@ -3,6 +3,7 @@ package me.asell.classlink.course;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -20,6 +21,7 @@ import me.asell.classlink.common.NotFoundException;
 import me.asell.classlink.course.dto.MoveSessionRequest;
 import me.asell.classlink.course.dto.SessionResponse;
 import me.asell.classlink.course.dto.UpcomingSession;
+import me.asell.classlink.notification.NotificationService;
 import me.asell.classlink.student.Enrollment;
 import me.asell.classlink.student.EnrollmentRepository;
 import me.asell.classlink.student.EnrollmentStatus;
@@ -46,13 +48,14 @@ public class SessionService {
     private final CourseService courseService;
     private final InstituteService instituteService;
     private final AuditService auditService;
+    private final NotificationService notificationService;
     private final Clock clock;
 
     public SessionService(CourseSessionRepository sessionRepository, CourseRepository courseRepository,
                           HallRepository hallRepository, EnrollmentRepository enrollmentRepository,
                           StudentRepository studentRepository, AttendanceRepository attendanceRepository,
                           CourseService courseService, InstituteService instituteService,
-                          AuditService auditService, Clock clock) {
+                          AuditService auditService, NotificationService notificationService, Clock clock) {
         this.sessionRepository = sessionRepository;
         this.courseRepository = courseRepository;
         this.hallRepository = hallRepository;
@@ -62,6 +65,7 @@ public class SessionService {
         this.courseService = courseService;
         this.instituteService = instituteService;
         this.auditService = auditService;
+        this.notificationService = notificationService;
         this.clock = clock;
     }
 
@@ -105,6 +109,7 @@ public class SessionService {
         Map<String, Object> before = auditValue(session);
         session.cancel(reason.trim());
         auditService.record("SESSION_CANCELLED", "course_session", id, before, auditValue(session), reason.trim());
+        notificationService.sessionCancelled(session, expectedStudents(session));
         return toResponse(session);
     }
 
@@ -125,9 +130,13 @@ public class SessionService {
         requireFreeHall(session, hall, request);
 
         Map<String, Object> before = auditValue(session);
+        LocalDate oldDate = session.getDate();
+        LocalTime oldStart = session.getStartTime();
+        List<Student> students = expectedStudents(session); // those expected on the old date
         session.move(request.date(), request.startTime(), request.endTime(), hall, request.reason().trim());
         auditService.record("SESSION_MOVED", "course_session", id, before, auditValue(session),
                 request.reason().trim());
+        notificationService.sessionMoved(session, oldDate, oldStart, students);
         return toResponse(session);
     }
 
@@ -190,6 +199,14 @@ public class SessionService {
                             .filter(e -> e.isExpectedOn(s.getDate())).count();
             return SessionResponse.of(s, present.getOrDefault(s.getId(), 0), markedCount, expected, today);
         }).toList();
+    }
+
+    /** The students who should be at this session (see Enrollment.isExpectedOn). */
+    private List<Student> expectedStudents(CourseSession session) {
+        return enrollmentRepository.findWithStudentByCourseIds(List.of(session.getCourse().getId())).stream()
+                .filter(e -> e.isExpectedOn(session.getDate()))
+                .map(Enrollment::getStudent)
+                .toList();
     }
 
     private void requireChangeable(CourseSession session) {
