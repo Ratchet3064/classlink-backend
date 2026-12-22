@@ -90,6 +90,13 @@ Inside a feature package:
   parents only see papers with `released_at` set.
 - **Reports** (`report/`) are calculated on request from plain JPQL rows (interface projections), grouped
   in Java, never stored. Income is by payment date; attendance counts only closed sessions.
+- **AI** (`ai/`): only `ClaudeAiWriter` calls Claude; everything else uses the `AiWriter` interface.
+  All instructions live in `Prompts`. Facts sent are minimal (`AiFacts.firstName`, never codes,
+  phones, schools, parents or other students' names) and stored as the draft's `input_snapshot`.
+  Never call the AI inside a transaction: gather facts in one `TransactionTemplate` step, call the
+  writer, then save in a second step that checks again. AI output is only ever an `ai_draft`;
+  students and parents see only `APPROVED` drafts. Tests use `support/FakeAiWriter` (`fakeAi` in
+  `IntegrationTest`) and never call Claude. The at-risk score is plain code in `RiskRules`.
 - **Money:** `BigDecimal` / `DECIMAL(10,2)`. **Dates:** `LocalDate` / `LocalTime`, zone Asia/Colombo.
   Inject `Clock` for "now" so tests can control time.
 - **Config:** all secrets via environment variables / `.env`. Add every new variable to `.env.example`.
