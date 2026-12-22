@@ -9,6 +9,7 @@ import me.asell.classlink.auth.CurrentUser;
 import me.asell.classlink.common.BadRequestException;
 import me.asell.classlink.common.ConflictException;
 import me.asell.classlink.common.NotFoundException;
+import me.asell.classlink.tenant.DemoGuard;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -24,11 +25,14 @@ public class UserService {
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
     private final AuditService auditService;
+    private final DemoGuard demoGuard;
 
-    public UserService(UserRepository userRepository, PasswordEncoder passwordEncoder, AuditService auditService) {
+    public UserService(UserRepository userRepository, PasswordEncoder passwordEncoder, AuditService auditService,
+                       DemoGuard demoGuard) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
         this.auditService = auditService;
+        this.demoGuard = demoGuard;
     }
 
     /** Emails are compared case-insensitively, so we always store and look them up in lowercase. */
@@ -101,6 +105,7 @@ public class UserService {
             throw new BadRequestException("You cannot deactivate your own account");
         }
         AppUser user = findManageable(actor, userId);
+        demoGuard.requireNotDemo();
         if (user.isActive() != active) {
             auditService.record(active ? "USER_ACTIVATED" : "USER_DEACTIVATED", "app_user", user.getId(),
                     Map.of("active", user.isActive()), Map.of("active", active), null);
@@ -113,11 +118,13 @@ public class UserService {
     @Transactional
     public void resetPassword(CurrentUser actor, Long userId, String newPassword) {
         AppUser user = findManageable(actor, userId);
+        demoGuard.requireNotDemo();
         user.changePasswordHash(passwordEncoder.encode(newPassword));
     }
 
     @Transactional
     public void changePassword(Long userId, String currentPassword, String newPassword) {
+        demoGuard.requireNotDemo();
         AppUser user = userRepository.findById(userId)
                 .orElseThrow(() -> new NotFoundException("User not found"));
         if (!passwordEncoder.matches(currentPassword, user.getPasswordHash())) {

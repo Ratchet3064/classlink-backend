@@ -2,6 +2,8 @@ package me.asell.classlink.audit;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.time.Clock;
+import java.time.LocalDateTime;
 import me.asell.classlink.auth.CurrentUser;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -19,19 +21,38 @@ import org.springframework.transaction.annotation.Transactional;
 @Service
 public class AuditService {
 
+    /** Set only while the demo builder replays a past action (see replayAt). */
+    private static final ThreadLocal<LocalDateTime> REPLAY_TIME = new ThreadLocal<>();
+
     private final AuditLogRepository auditLogRepository;
     private final ObjectMapper objectMapper;
+    private final Clock clock;
 
-    public AuditService(AuditLogRepository auditLogRepository, ObjectMapper objectMapper) {
+    public AuditService(AuditLogRepository auditLogRepository, ObjectMapper objectMapper, Clock clock) {
         this.auditLogRepository = auditLogRepository;
         this.objectMapper = objectMapper;
+        this.clock = clock;
     }
 
     @Transactional
     public void record(String action, String entityType, Long entityId,
                        Object oldValue, Object newValue, String reason) {
+        LocalDateTime at = REPLAY_TIME.get() != null ? REPLAY_TIME.get() : LocalDateTime.now(clock);
         auditLogRepository.save(new AuditLog(currentUserId(), action, entityType, entityId,
-                toJson(oldValue), toJson(newValue), reason));
+                toJson(oldValue), toJson(newValue), reason, at));
+    }
+
+    /**
+     * Only for the demo builder, which replays the institute's past: whatever the action records is
+     * dated {@code at}, the time it "happened", instead of the build time. Every real request records now.
+     */
+    public static void replayAt(LocalDateTime at, Runnable action) {
+        REPLAY_TIME.set(at);
+        try {
+            action.run();
+        } finally {
+            REPLAY_TIME.remove();
+        }
     }
 
     private Long currentUserId() {

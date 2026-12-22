@@ -8,7 +8,9 @@ public final class ReservedSlugs {
     private static final Set<String> RESERVED = Set.of(
             "www", "api", "app", "admin", "administrator", "root", "mail", "email", "smtp",
             "ftp", "class", "classlink", "static", "assets", "cdn", "status", "help", "support",
-            "docs", "blog", "dev", "test", "staging", "demo", "login", "signup", "account");
+            "docs", "blog", "dev", "test", "staging", "demo", "login", "signup", "account",
+            // the demo institutes, created by demo/DemoDataService and not by sign-up
+            "vertex", "prism");
 
     private ReservedSlugs() {
     }

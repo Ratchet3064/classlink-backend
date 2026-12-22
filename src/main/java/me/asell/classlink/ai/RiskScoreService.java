@@ -64,6 +64,7 @@ public class RiskScoreService {
     private final StudentRepository studentRepository;
     private final AiDraftRepository aiDraftRepository;
     private final AiWriter aiWriter;
+    private final AiDailyLimit aiDailyLimit;
     private final TransactionTemplate transactions;
     private final ObjectMapper objectMapper;
     private final Clock clock;
@@ -71,8 +72,9 @@ public class RiskScoreService {
     public RiskScoreService(EnrollmentRepository enrollmentRepository, AttendanceRepository attendanceRepository,
                             FeeInvoiceRepository feeInvoiceRepository, PaperRepository paperRepository,
                             MarkRepository markRepository, StudentRepository studentRepository,
-                            AiDraftRepository aiDraftRepository, AiWriter aiWriter, TransactionTemplate transactions,
-                            ObjectMapper objectMapper, Clock clock) {
+                            AiDraftRepository aiDraftRepository, AiWriter aiWriter, AiDailyLimit aiDailyLimit,
+                            TransactionTemplate transactions, ObjectMapper objectMapper, Clock clock) {
+        this.aiDailyLimit = aiDailyLimit;
         this.enrollmentRepository = enrollmentRepository;
         this.attendanceRepository = attendanceRepository;
         this.feeInvoiceRepository = feeInvoiceRepository;
@@ -123,6 +125,7 @@ public class RiskScoreService {
             facts.put("examLevel", AiFacts.examLevel(f.student().getGrade()));
             facts.put("subjects", f.subjects());
             facts.put("reasons", f.assessment().reasons());
+            aiDailyLimit.check();
             return AiFacts.json(objectMapper, facts);
         });
 

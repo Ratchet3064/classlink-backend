@@ -68,16 +68,23 @@ public final class RiskRules {
             reasons.add(overdue == 1 ? "1 fee overdue" : overdue + " fees overdue");
         }
 
+        // Both paper rules are about the latest paper, so they share one line.
         PaperScore latest = facts.latest();
-        if (latest != null && latest.percent().compareTo(LOW_PAPER) < 0) {
+        boolean low = latest != null && latest.percent().compareTo(LOW_PAPER) < 0;
+        boolean bigDrop = latest != null && facts.earlierAverage() != null
+                && facts.earlierAverage().subtract(latest.percent()).compareTo(BIG_DROP) >= 0;
+        if (low) {
             score += 2;
-            reasons.add("Latest paper (%s): %s%%".formatted(latest.title(), plain(latest.percent())));
         }
-        if (latest != null && facts.earlierAverage() != null
-                && facts.earlierAverage().subtract(latest.percent()).compareTo(BIG_DROP) >= 0) {
+        if (bigDrop) {
             score += 1;
-            reasons.add("Latest paper %s%% against an earlier average of %s%%".formatted(
-                    plain(latest.percent()), plain(facts.earlierAverage())));
+        }
+        if (low || bigDrop) {
+            String line = "Latest paper (%s): %s%%".formatted(latest.title(), plain(latest.percent()));
+            if (bigDrop) {
+                line += ", earlier average %s%%".formatted(plain(facts.earlierAverage()));
+            }
+            reasons.add(line);
         }
         return new Assessment(score, List.copyOf(reasons));
     }

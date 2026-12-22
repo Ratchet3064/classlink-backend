@@ -1,6 +1,7 @@
 package me.asell.classlink.ai;
 
 import jakarta.persistence.LockModeType;
+import java.time.LocalDateTime;
 import java.time.YearMonth;
 import java.util.Collection;
 import java.util.List;
@@ -38,4 +39,7 @@ public interface AiDraftRepository extends JpaRepository<AiDraft, Long> {
     /** Approved summaries of one student in one class, newest month first (My results). */
     List<AiDraft> findByTypeAndStatusAndStudentIdAndCourseIdOrderByMonthDesc(
             AiDraftType type, AiDraftStatus status, Long studentId, Long courseId);
+
+    /** AI drafts saved since this moment, of every type, not counting the demo's examples (the daily AI limit). */
+    long countByCreatedAtGreaterThanEqualAndDemoExampleFalse(LocalDateTime since);
 }

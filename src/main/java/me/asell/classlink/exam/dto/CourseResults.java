@@ -11,7 +11,7 @@ import java.util.List;
 public record CourseResults(Long courseId, String courseName, Long studentId, String studentName,
                             List<PaperResult> papers, List<Summary> summaries) {
 
-    /** An approved progress summary: the teacher's final text. */
-    public record Summary(YearMonth month, String content, LocalDateTime approvedAt) {
+    /** An approved progress summary: the teacher's final text. demoExample: written in advance for the demo. */
+    public record Summary(YearMonth month, String content, LocalDateTime approvedAt, boolean demoExample) {
     }
 }

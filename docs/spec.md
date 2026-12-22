@@ -171,9 +171,9 @@ Decisions for `feat/ai`:
   approval; each person sees only the explanations they asked for.
 - **No API key yet:** tests use a fake writer and never call Claude. Without `ANTHROPIC_API_KEY` the
   AI buttons say "AI is not set up". `APP_AI_FAKE=true` gives fixed sample texts for local demos.
-- **Model: Claude Opus 5.5 everywhere, for now.** About 1–2 US cents per summary or feedback, so
-  quality for parents matters more than the saving; Sonnet 5.5 is the first thing to try if costs
-  grow (reasons and prices: `architecture.md` section 11).
+- **Model: Claude Sonnet 5.5 by default** (`APP_AI_MODEL`), half the price of Opus, with every text
+  still reviewed by a teacher; `APP_AI_MODEL=claude-opus-5-5` switches to Opus if quality needs it
+  (reasons and prices: `architecture.md` section 11).
 - **How well it works:** to be filled in after trying it with a real key.
 
 ## 6. Non-functional requirements
@@ -199,6 +199,21 @@ Decisions for `feat/ai`:
 4. AI write-up: where, why, how well it works (section 5 plus results from testing).
 5. Demo video, 3 to 5 minutes.
 6. Live presentation, including changing code on the spot.
+
+Decisions for `feat/demo-data`:
+- **Two fictional institutes:** Vertex Academy (`vertex`, the main demo) and the small Prism Tuition
+  (`prism`), to show that institutes can't see each other's data.
+- **Rebuilt every night** at 03:00 (with `APP_DEMO_DATA=true`), with dates relative to today, so
+  visitors may change anything and the data never looks old.
+- **One-click demo logins** on their login page, one per role. Demo passwords can't be changed and
+  demo logins can't be deactivated, so no visitor can lock others out.
+- **Real AI on the live site** with a daily limit per institute (`APP_AI_DAILY_LIMIT`, default 100;
+  `APP_AI_DEMO_DAILY_LIMIT`, default 20, for the demo institutes), so public visitors can't run up the
+  bill. At the limit, or without an API key, the AI buttons are off with a plain explanation.
+- **26 weeks of history**, so every month of the 6-month charts has data.
+- **A few pre-written AI examples** (three approved progress summaries and one paper draft), marked
+  "Demo example", so the AI pages aren't empty before anyone clicks. They are templates, not AI output,
+  and don't count towards the limit.
 
 ## 8. Out of scope (for the one-week build)
 

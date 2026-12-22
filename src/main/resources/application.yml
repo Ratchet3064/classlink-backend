@@ -50,6 +50,14 @@ app:
   ai:
     # Anthropic API key. Empty = AI is off: the AI buttons are disabled, everything else works.
     api-key: ${ANTHROPIC_API_KEY:}
-    model: claude-opus-5-5
+    # Which Claude model writes the texts. Sonnet by default (cheaper); claude-opus-5-5 is also possible.
+    model: ${APP_AI_MODEL:claude-sonnet-5-5}
     # true = fixed sample texts instead of the AI, to try the AI pages without a key. Never in production.
     fake: ${APP_AI_FAKE:false}
+    # At most this many AI drafts per institute per day; the public demo institutes get fewer
+    # (keeps visitors from running up the bill).
+    daily-limit: ${APP_AI_DAILY_LIMIT:100}
+    demo-daily-limit: ${APP_AI_DEMO_DAILY_LIMIT:20}
+  demo:
+    # true = create the demo institutes (vertex, prism) if missing and rebuild them every night at 03:00.
+    enabled: ${APP_DEMO_DATA:false}

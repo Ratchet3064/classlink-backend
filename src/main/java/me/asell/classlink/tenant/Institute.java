@@ -34,6 +34,10 @@ public class Institute {
     @Column(nullable = false)
     private boolean active = true;
 
+    /** A public demo institute: rebuilt every night, passwords can't be changed (see demo/). */
+    @Column(nullable = false)
+    private boolean demo = false;
+
     /** Start of every student code in this institute, e.g. RC in RC-00042. */
     @Column(name = "student_code_prefix", nullable = false, length = 4)
     private String studentCodePrefix;
@@ -103,6 +107,21 @@ public class Institute {
 
     public boolean isActive() {
         return active;
+    }
+
+    public boolean isDemo() {
+        return demo;
+    }
+
+    /** Only the demo builder calls this, when it creates a demo institute. */
+    public void markAsDemo() {
+        this.demo = true;
+    }
+
+    /** The demo rebuild starts the numbering again (after deleting every student and payment). */
+    public void resetCounters() {
+        this.nextStudentNo = 1;
+        this.nextReceiptNo = 1;
     }
 
     public String getStudentCodePrefix() {

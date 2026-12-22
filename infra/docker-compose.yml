@@ -47,6 +47,10 @@ services:
       APP_COOKIE_SECURE: "true"   # production is always HTTPS
       APP_UPLOAD_DIR: /data/uploads
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}   # empty = AI off
+      APP_AI_MODEL: ${APP_AI_MODEL:-claude-sonnet-5-5}
+      APP_AI_DAILY_LIMIT: ${APP_AI_DAILY_LIMIT:-100}
+      APP_AI_DEMO_DAILY_LIMIT: ${APP_AI_DEMO_DAILY_LIMIT:-20}
+      APP_DEMO_DATA: ${APP_DEMO_DATA:-false}      # true on the live site: vertex + prism, rebuilt nightly
       TZ: Asia/Colombo
     ports:
       # nginx on the host proxies /api here; not exposed to the internet

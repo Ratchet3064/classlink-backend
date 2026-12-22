@@ -337,6 +337,7 @@ me.asell.classlink
 ├── audit/         AuditLog, AuditService, AuditLogController (owner's page)
 ├── ai/            AiWriter (+ ClaudeAiWriter, UnavailableAiWriter, SampleAiWriter, AiConfig), Prompts,
 │                  AiFacts, RiskRules, RiskScoreService, AiDraft, AiDraftService, AiController, RiskController
+├── demo/          DemoPlan(s), DemoBuilder, DemoDataService, DemoScheduler, DemoLogins (section 12)
 └── health/        HealthController
 ```
 
@@ -415,7 +416,10 @@ are skipped (not failed) until the VPS is ready. Test and build jobs always run.
 - Backend variables: `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`, `MYSQL_ROOT_PASSWORD`,
   `JWT_SECRET`, `APP_COOKIE_SECURE`, `APP_BASE_DOMAIN`, `APP_UPLOAD_DIR` (where materials are
   stored; `/data/uploads` in Docker, a named volume), `ANTHROPIC_API_KEY` (empty = AI off),
-  `APP_AI_FAKE` (`true` = fixed sample texts instead of the AI, for local demos; never in production).
+  `APP_AI_FAKE` (`true` = fixed sample texts instead of the AI, for local demos; never in production),
+  `APP_AI_MODEL` (default `claude-sonnet-5-5`), `APP_AI_DAILY_LIMIT` (AI drafts per institute per day,
+  default 100), `APP_AI_DEMO_DAILY_LIMIT` (the same for the demo institutes, default 20),
+  `APP_DEMO_DATA` (`true` = the public demo institutes, section 12).
 - Frontend variables: `VITE_BASE_DOMAIN` (public, baked into the build, not a secret).
 
 ## 11. AI design
@@ -425,27 +429,35 @@ are skipped (not failed) until the VPS is ready. Test and build jobs always run.
 
 | Setting | Writer | Effect |
 |---|---|---|
-| `ANTHROPIC_API_KEY` set | `ClaudeAiWriter` | The **only** class that calls Claude (official Anthropic Java SDK 3.24.0, model `claude-opus-5-5`, effort low for short texts and medium for papers, 100 s timeout, one retry). Server-side refusal fallbacks are on: a request the model declines is retried on a fallback model. A request that still stops early (declined or cut off) is not saved. Logs only the type and token counts, never the facts or the text. |
+| `ANTHROPIC_API_KEY` set | `ClaudeAiWriter` | The **only** class that calls Claude (official Anthropic Java SDK 3.24.0, model from `APP_AI_MODEL`, default `claude-sonnet-5-5`; effort low for short texts and medium for papers, 100 s timeout, one retry). On Sonnet and Opus, server-side refusal fallbacks are on: a request the model declines is retried on a fallback model (Haiku has none). A request that still stops early (declined or cut off) is not saved. Logs only the type and token counts, never the facts or the text. |
 | key empty | `UnavailableAiWriter` | `GET /api/ai/status` says unavailable; AI buttons are disabled; AI requests answer 503 "AI is not set up". Everything else works. |
 | `APP_AI_FAKE=true` | `SampleAiWriter` | Fixed sample texts, marked "Sample text (no AI was used)", for local demos. |
 
-**Which model, and what it costs.** All four features use `claude-opus-5-5` at low effort (papers:
-medium). Prices per million tokens (input / output): Opus 5.5 $4 / $20, Sonnet 5.5 $2 / $10,
-Haiku 5.5 $0.10 / $0.50. A summary or feedback is under 1,000 tokens in and a few hundred out, so
-**about 1–2 US cents on Opus** (a class of 30 summaries: about 50 cents a month); a paper draft is
-more, roughly 5–15 cents. These are estimates until measured with a real key. Why Opus for now:
-- The money is small next to a teacher's time. These texts go to parents; a wrong fact or a harsh
-  sentence costs a teacher minutes to fix, and that is the real cost.
-- One model means one code path. Server-side refusal fallbacks work on Opus 5.5 and Sonnet 5.5, but
-  not on Haiku 5.5, which would need its own error handling.
-- Low effort already makes Opus cheaper and faster; a cheaper model is the next step only if quality
-  holds when measured.
-When the bill matters (many institutes), first try Sonnet 5.5 for summaries and feedback: change
-`app.ai.model` in `application.yml`, run the same students through both and compare. Haiku only if
-Sonnet is also too expensive, and then with code changes for refusals.
+**Which model, and what it costs.** One setting, `APP_AI_MODEL`, for all four features, at low
+effort (papers: medium). The default is **Claude Sonnet 5.5** (`claude-sonnet-5-5`). Prices per
+million tokens (input / output): Opus 5.5 $4 / $20, Sonnet 5.5 $2 / $10, Haiku 5.5 $0.10 / $0.50.
+A summary or feedback is under 1,000 tokens in and a few hundred out, so **under 1 US cent on Sonnet**
+(about 1–2 cents on Opus); a paper draft is more, a few cents. These are estimates until measured with
+a real key. Why Sonnet:
+- Half the price of Opus, and the tasks are short and well-defined (write a few sentences from
+  given facts). The site is public, so cost per visitor click matters.
+- It keeps the server-side refusal fallbacks (Haiku 5.5 has none, so a declined request just fails).
+- Every text is still reviewed by a teacher before a student or parent sees it, which catches the odd
+  weak sentence.
+`APP_AI_MODEL=claude-opus-5-5` switches to Opus if the texts aren't good enough (try the same students
+with both and compare). `claude-haiku-5-5` also works (fallbacks are then left out), but is not
+recommended for texts that go to parents.
 
 Integration tests replace the writer with `support/FakeAiWriter` (`@Primary`), which records what it
 was sent, so tests prove which facts reach the AI. No test or CI run calls Claude.
+
+**Daily limit.** `AiDailyLimit` allows `APP_AI_DAILY_LIMIT` (default 100) drafts per institute per day,
+and `APP_AI_DEMO_DAILY_LIMIT` (default 20) in the demo institutes, counted from `ai_draft.created_at`
+(the demo's pre-written examples don't count). It is checked in step 1, before the AI is asked; over
+the limit the answer is 429 "Today's AI limit for this institute is reached. Try again tomorrow."
+Failed calls save nothing, so they don't count. `GET /api/ai/status` also returns `usedToday` and
+`dailyLimit`, so the frontend turns the AI buttons off and says why, instead of showing an error.
+It keeps the public demo (section 12) from running up the API bill.
 
 **One draft = three steps** (`AiDraftService`, `RiskScoreService.explain`):
 1. In a short transaction: check who may ask (`CourseService.findVisible`), gather the facts and turn
@@ -481,3 +493,39 @@ notify twice. One summary per student, class and month unless the earlier one wa
 | Latest paper 15 points or more below the average of the earlier ones (last 3 months) | 1 |
 
 A student is listed from **3 points**. Teachers only see their own classes' attendance and papers.
+
+## 12. Demo institutes
+
+The live site has two public demo institutes, switched on with `APP_DEMO_DATA=true`:
+**Vertex Academy** (`vertex`, codes `VA-00001`: 92 students, 6 classes, 4 teachers, 26 weeks of
+history, so the 6-month charts are full) and **Prism Tuition** (`prism`, `PT-00001`: 10 students, 1 class, 4 weeks), which shows that
+institutes can't see each other. Both are fictional. Their logins are on their login page
+(`DemoLogins`, password `classlink-demo`).
+
+- `institute.demo` (V8) marks them. **Only an institute with `demo = true` and one of the two slugs is
+  ever cleared**; both slugs are reserved, so nobody can sign up with them.
+- `DemoScheduler`: builds a missing demo institute when the app starts, and rebuilds both every night at
+  03:00 (after the fee and session jobs), so visitors' changes are gone each morning.
+- `DemoDataService.rebuild`: in **one transaction** (a failed build keeps the old data), as that tenant:
+  JPQL bulk deletes of every tenant table in foreign-key order (`CLEAR_ORDER`; a new tenant table must be
+  added there), each also with `where e.instituteId = :institute` as a second guard; then `DemoBuilder`.
+  Material files are deleted after the commit. This is the one place `audit_log` rows are deleted, and
+  only for demo institutes.
+- `DemoBuilder` turns a `DemoPlan` (plain data in `DemoPlans`) into rows with the app's own entities and
+  services, with dates relative to today and a fixed random seed (same people every night):
+  - sessions only from `SessionGenerator`, run "as of" every 4 weeks of the history and then today
+  - past sessions closed with attendance; each student is regular, average or slipping, so about 6 are flagged at risk
+  - invoices every month, most paid on realistic dates (receipts numbered in date order), a few overdue
+  - a paper every two weeks per class, with marks and some teacher comments (after all topics, "Revision: ..." papers); the newest may still be unreleased
+  - the office cancels and moves a session next week, and the owner waives one invoice: real service calls, so they are audited and send notices. `AuditService.replayAt` dates their audit rows when they "happened" (the waiver in the first week of the history, the session changes yesterday afternoon) instead of at build time; every real request is dated now (`Clock`). The audit page lists newest first by that time
+  - absence, results and overdue notices
+  - two small PDF materials (`src/main/resources/demo/`)
+- **Pre-written AI examples**, so the AI pages aren't empty: last month's progress summaries for three
+  students of Combined Maths - Grade 12 (VA-00001 among them) and one paper draft, approved by the
+  class teacher. They are **not written by the AI**: `DemoTexts` fills a template from the same facts a
+  real summary gets (`AiDraftService.summaryFacts`). They have `ai_draft.demo_example = true`, show a
+  "Demo example" badge instead of the AI badge, and don't count towards the daily limit. Every other
+  AI text in the demo is written live by the AI.
+- **No lock-outs:** in a demo institute nobody can change or reset a password or deactivate a login
+  (`DemoGuard`, 409). Everything else can be changed. One BCrypt hash is shared by all demo accounts,
+  so a build takes about 10 seconds.

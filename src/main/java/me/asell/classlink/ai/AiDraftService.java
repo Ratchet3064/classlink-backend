@@ -66,6 +66,7 @@ public class AiDraftService {
     private final NotificationService notificationService;
     private final InstituteService instituteService;
     private final AiWriter aiWriter;
+    private final AiDailyLimit aiDailyLimit;
     private final TransactionTemplate transactions;
     private final ObjectMapper objectMapper;
     private final Clock clock;
@@ -74,8 +75,9 @@ public class AiDraftService {
                           EnrollmentRepository enrollmentRepository, AttendanceRepository attendanceRepository,
                           PaperRepository paperRepository, MarkRepository markRepository,
                           NotificationService notificationService, InstituteService instituteService,
-                          AiWriter aiWriter, TransactionTemplate transactions, ObjectMapper objectMapper,
-                          Clock clock) {
+                          AiWriter aiWriter, AiDailyLimit aiDailyLimit, TransactionTemplate transactions,
+                          ObjectMapper objectMapper, Clock clock) {
+        this.aiDailyLimit = aiDailyLimit;
         this.aiDraftRepository = aiDraftRepository;
         this.courseService = courseService;
         this.enrollmentRepository = enrollmentRepository;
@@ -100,7 +102,9 @@ public class AiDraftService {
             Course course = courseService.findVisible(user, courseId);
             Student student = studentInCourse(studentId, course);
             requireNoSummary(course, student, month);
-            return AiFacts.json(objectMapper, summaryFacts(course, student, month));
+            Map<String, Object> facts = summaryFacts(course, student, month);
+            aiDailyLimit.check();
+            return AiFacts.json(objectMapper, facts);
         });
 
         String text = aiWriter.write(AiDraftType.PROGRESS_SUMMARY, Prompts.PROGRESS_SUMMARY, input);
@@ -116,8 +120,11 @@ public class AiDraftService {
         });
     }
 
-    /** The month's attendance and released papers in this class. Nothing about other students but averages. */
-    private Map<String, Object> summaryFacts(Course course, Student student, YearMonth month) {
+    /**
+     * The month's attendance and released papers in this class. Nothing about other students but averages.
+     * Public for the demo builder, whose pre-written examples keep the same facts as a real summary.
+     */
+    public Map<String, Object> summaryFacts(Course course, Student student, YearMonth month) {
         LocalDate from = month.atDay(1);
         LocalDate to = month.atEndOfMonth();
         int present = 0;
@@ -189,6 +196,7 @@ public class AiDraftService {
             if (own == null) {
                 throw new ConflictException("Save a mark for this student first");
             }
+            aiDailyLimit.check();
             return AiFacts.json(objectMapper, feedbackFacts(paper, marks, own));
         });
 
@@ -254,6 +262,7 @@ public class AiDraftService {
             facts.put("questions", request.questions());
             facts.put("maxMarks", request.maxMarks());
             facts.put("teacherNotes", notes);
+            aiDailyLimit.check();
             return AiFacts.json(objectMapper, facts);
         });
 

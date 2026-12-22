@@ -2,6 +2,7 @@ package me.asell.classlink.common;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
+import me.asell.classlink.ai.AiLimitReachedException;
 import me.asell.classlink.ai.AiUnavailableException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
@@ -41,6 +42,12 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(AiUnavailableException.class)
     ResponseEntity<ApiError> aiUnavailable(AiUnavailableException e) {
         return error(HttpStatus.SERVICE_UNAVAILABLE, e.getMessage());
+    }
+
+    /** The institute used its AI drafts for today (app.ai.daily-limit). Nothing was asked or saved. */
+    @ExceptionHandler(AiLimitReachedException.class)
+    ResponseEntity<ApiError> aiLimitReached(AiLimitReachedException e) {
+        return error(HttpStatus.TOO_MANY_REQUESTS, e.getMessage());
     }
 
     /** A unique constraint in the database stopped a duplicate (e.g. two sign-ups racing for one slug). */
