@@ -129,6 +129,33 @@ request by `ReportService`; nothing is stored.
 
 Details: [`docs/architecture.md`](docs/architecture.md), section 5.
 
+## AI features
+
+Three places use the Claude API (details: [`docs/architecture.md`](docs/architecture.md), section 11):
+
+- **At-risk students:** plain rules (attendance, overdue fees, low or falling marks) give points; from
+  3 points a student is listed with the reasons. "Explain with AI" adds a short explanation, for staff only.
+- **Progress summaries:** the teacher drafts a summary per student for a month, edits it and approves
+  it; only then do the student and parent see it (and get a notice).
+- **Feedback and paper drafts:** "Suggest feedback" in the marks grid, and draft papers with a marking
+  guide that can be printed once approved.
+
+The AI never changes data: it only writes `ai_draft` rows with the exact facts it was given.
+Only `ai/ClaudeAiWriter` calls Claude.
+
+To turn it on, set `ANTHROPIC_API_KEY` in `.env` (on the VPS in `/opt/classlink/.env`, then
+`docker compose up -d`). Without a key the AI buttons say "AI is not set up" and everything else
+works. For a local demo without a key, set `APP_AI_FAKE=true`: the AI buttons then give fixed sample
+texts marked "no AI was used". Tests never call Claude (`support/FakeAiWriter`).
+
+Try it locally (with a key or `APP_AI_FAKE=true`):
+1. As the owner, open **At-risk students** and press **Explain with AI** on a listed student.
+2. As the class teacher, open a class -> **Progress summaries**, pick a month, **Draft summaries**,
+   edit one and **Approve and send**; log in as that student's parent: the notice and **My results**
+   show the edited text.
+3. In a paper's marks grid, press the sparkle next to a saved score, edit and **Use**, then **Save marks**.
+4. Class -> **Paper drafts**: draft, approve, print with or without the marking guide.
+
 ## API so far
 
 | Method | Path | Who | What |
@@ -202,6 +229,15 @@ Details: [`docs/architecture.md`](docs/architecture.md), section 5.
 | PUT | `/api/institute/settings` | OWNER | `{"showRank": true}` (audited) |
 | GET | `/api/reports/dashboard` | OWNER | income, unpaid fees, attendance and results for the home page |
 | GET | `/api/audit-log?page=` | OWNER | who changed what and why, 50 per page |
+| GET | `/api/ai/status` | logged in | `{available, sample}`: is AI set up? |
+| GET | `/api/risk` | OWNER, STAFF, TEACHER | at-risk students with points and reasons (teachers: own classes, no fees) |
+| POST | `/api/risk/{studentId}/explanation` | OWNER, STAFF, TEACHER | AI explanation for a listed student (staff only) |
+| POST | `/api/courses/{id}/students/{studentId}/summaries` | OWNER, own TEACHER | draft a progress summary (`{"month": "2026-12"}`) |
+| POST | `/api/papers/{id}/marks/{studentId}/feedback-draft` | OWNER, own TEACHER | suggest feedback for a saved mark |
+| POST | `/api/courses/{id}/paper-drafts` | OWNER, own TEACHER | draft a paper (`topic`, `questions`, `maxMarks`, `notes`) |
+| GET | `/api/courses/{id}/ai-drafts?type=&month=` | OWNER, own TEACHER | a class's drafts of one type |
+| GET, PUT | `/api/ai-drafts/{id}` | OWNER, own TEACHER | one draft; save edits |
+| PUT | `/api/ai-drafts/{id}/approve`, `/reject` | OWNER, own TEACHER | final; approving a summary notifies the student and parent |
 
 Errors are always JSON: `{"status": 400, "message": "...", "fieldErrors": {...}}`.
 POST/PUT/DELETE need the CSRF header `X-XSRF-TOKEN` (value of the `XSRF-TOKEN` cookie).
@@ -233,6 +269,7 @@ src/main/java/me/asell/classlink/
   exam/       Paper, Mark, PaperService (grid, release), ResultService, PaperStatistics (average, rank)
   material/   Material, MaterialService, FileStorage (the only class that touches the upload folder)
   report/     ReportService (owner dashboard, calculated on request), ReportController
+  ai/         AiWriter (ClaudeAiWriter is the only class that calls Claude), Prompts, RiskRules, AiDraftService
   health/     HealthController
 src/main/resources/
   application.yml

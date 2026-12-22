@@ -20,7 +20,7 @@ How ClassLink is built and why. Requirements are in `spec.md`.
  |   - mysql   : MySQL 8, data on a named volume                   |
  +-----------------------------------------------------------------+
                          |
-                         v  (only from feat/ai, server-side only)
+                         v  (server-side only, when ANTHROPIC_API_KEY is set)
                    Claude API
 ```
 
@@ -149,7 +149,7 @@ course 1---* paper 1---* mark *---1 student
 course 1---* material
 app_user 1---* notification
 app_user 1---* audit_log (actor)
-ai_draft -> student / paper
+ai_draft -> course / student / paper  (a paper's drafts are deleted with it)
 ```
 
 | Table | Key columns | Constraints |
@@ -168,9 +168,9 @@ ai_draft -> student / paper
 | `paper` | id, institute_id, course_id, title, held_on, max_marks, released_at (NULL = not released), created_by, created_at | |
 | `mark` | id, institute_id, paper_id, student_id, score DECIMAL(5,1), feedback, updated_at | UNIQUE(paper_id, student_id). No row = absent |
 | `material` | id, institute_id, course_id, title, file_name, content_type, size_bytes, storage_key, uploaded_by, created_at | UNIQUE(storage_key). The bytes are on disk, not in the table |
-| `notification` | id, institute_id, recipient_user_id, type, title, body, read_at (NULL = unread), created_at | type: ABSENT, ABSENCE_CORRECTED, FEES_OVERDUE, SESSION_CANCELLED, SESSION_MOVED, RESULTS_RELEASED |
+| `notification` | id, institute_id, recipient_user_id, type, title, body, read_at (NULL = unread), created_at | type: ABSENT, ABSENCE_CORRECTED, FEES_OVERDUE, SESSION_CANCELLED, SESSION_MOVED, RESULTS_RELEASED, PROGRESS_SUMMARY |
 | `audit_log` | id, institute_id, actor_user_id, action, entity_type, entity_id, old_value (JSON), new_value (JSON), reason, created_at | insert-only |
-| `ai_draft` | id, institute_id, type, student_id, paper_id, input_snapshot (JSON), content, status, created_by, reviewed_by, reviewed_at | status: DRAFT, APPROVED, REJECTED |
+| `ai_draft` | id, institute_id, type, course_id, student_id, paper_id, month, title, input_snapshot (TEXT holding JSON, like audit_log), content, status, created_by, created_at, reviewed_by, reviewed_at | type: RISK_EXPLANATION, PROGRESS_SUMMARY, FEEDBACK, PAPER; status: DRAFT, APPROVED, REJECTED |
 
 **Student codes** are `<prefix>-<number>`, e.g. `RC-00042`. The prefix is chosen at sign-up.
 `StudentCodeService` reads `institute.next_student_no` with `SELECT ... FOR UPDATE` and
@@ -309,7 +309,7 @@ Calculated on each request from plain JPQL rows and grouped in Java; nothing is 
 - `ReportService.dashboard(LocalDate)` takes the day, so tests can look at the report "as of" next month.
 
 The at-risk score is **not stored**: `RiskScoreService` calculates it from attendance, invoices
-and marks when needed.
+and marks when needed (rules in section 11).
 
 Each milestone adds its tables in a new Flyway migration (`V1__auth_tenancy.sql`,
 `V2__classes_students.sql`, ...). Applied migrations are never edited.
@@ -335,7 +335,8 @@ me.asell.classlink
 ├── notification/  Notification, NotificationService, EmailSender, LogEmailSender, EmailNotifier
 ├── report/        ReportService (owner dashboard), ReportController
 ├── audit/         AuditLog, AuditService, AuditLogController (owner's page)
-├── ai/            ClaudeClient, RiskScoreService, AiDraft, AiDraftService, AiController
+├── ai/            AiWriter (+ ClaudeAiWriter, UnavailableAiWriter, SampleAiWriter, AiConfig), Prompts,
+│                  AiFacts, RiskRules, RiskScoreService, AiDraft, AiDraftService, AiController, RiskController
 └── health/        HealthController
 ```
 
@@ -413,15 +414,70 @@ are skipped (not failed) until the VPS is ready. Test and build jobs always run.
   Compose reads the same keys.
 - Backend variables: `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`, `MYSQL_ROOT_PASSWORD`,
   `JWT_SECRET`, `APP_COOKIE_SECURE`, `APP_BASE_DOMAIN`, `APP_UPLOAD_DIR` (where materials are
-  stored; `/data/uploads` in Docker, a named volume), `ANTHROPIC_API_KEY` (from feat/ai).
+  stored; `/data/uploads` in Docker, a named volume), `ANTHROPIC_API_KEY` (empty = AI off),
+  `APP_AI_FAKE` (`true` = fixed sample texts instead of the AI, for local demos; never in production).
 - Frontend variables: `VITE_BASE_DOMAIN` (public, baked into the build, not a secret).
 
 ## 11. AI design
 
-- `ai/ClaudeClient` is the only class that talks to the Claude API (Anthropic Java SDK,
-  model `claude-opus-5-5`, structured JSON output where useful). Key: `ANTHROPIC_API_KEY`.
-- Every AI call: build a minimal input snapshot -> call Claude -> save an `ai_draft` with status
-  `DRAFT` -> a teacher edits/approves/rejects -> only `APPROVED` drafts are shown to students
-  or parents, and only a human action copies text anywhere else (e.g. into `mark.feedback`).
-- The at-risk score is computed by plain rules in `RiskScoreService`; AI only explains it.
-- If the AI call fails, the feature degrades gracefully (show the rule-based facts, no summary).
+**Who writes the text.** The app only knows the `AiWriter` interface
+(`write(type, instructions, factsJson)`). `AiConfig` picks one implementation at start-up:
+
+| Setting | Writer | Effect |
+|---|---|---|
+| `ANTHROPIC_API_KEY` set | `ClaudeAiWriter` | The **only** class that calls Claude (official Anthropic Java SDK 3.24.0, model `claude-opus-5-5`, effort low for short texts and medium for papers, 100 s timeout, one retry). Server-side refusal fallbacks are on: a request the model declines is retried on a fallback model. A request that still stops early (declined or cut off) is not saved. Logs only the type and token counts, never the facts or the text. |
+| key empty | `UnavailableAiWriter` | `GET /api/ai/status` says unavailable; AI buttons are disabled; AI requests answer 503 "AI is not set up". Everything else works. |
+| `APP_AI_FAKE=true` | `SampleAiWriter` | Fixed sample texts, marked "Sample text (no AI was used)", for local demos. |
+
+**Which model, and what it costs.** All four features use `claude-opus-5-5` at low effort (papers:
+medium). Prices per million tokens (input / output): Opus 5.5 $4 / $20, Sonnet 5.5 $2 / $10,
+Haiku 5.5 $0.10 / $0.50. A summary or feedback is under 1,000 tokens in and a few hundred out, so
+**about 1–2 US cents on Opus** (a class of 30 summaries: about 50 cents a month); a paper draft is
+more, roughly 5–15 cents. These are estimates until measured with a real key. Why Opus for now:
+- The money is small next to a teacher's time. These texts go to parents; a wrong fact or a harsh
+  sentence costs a teacher minutes to fix, and that is the real cost.
+- One model means one code path. Server-side refusal fallbacks work on Opus 5.5 and Sonnet 5.5, but
+  not on Haiku 5.5, which would need its own error handling.
+- Low effort already makes Opus cheaper and faster; a cheaper model is the next step only if quality
+  holds when measured.
+When the bill matters (many institutes), first try Sonnet 5.5 for summaries and feedback: change
+`app.ai.model` in `application.yml`, run the same students through both and compare. Haiku only if
+Sonnet is also too expensive, and then with code changes for refusals.
+
+Integration tests replace the writer with `support/FakeAiWriter` (`@Primary`), which records what it
+was sent, so tests prove which facts reach the AI. No test or CI run calls Claude.
+
+**One draft = three steps** (`AiDraftService`, `RiskScoreService.explain`):
+1. In a short transaction: check who may ask (`CourseService.findVisible`), gather the facts and turn
+   them into JSON (`AiFacts.json`).
+2. With **no transaction open**, ask the writer (it can take many seconds; no database connection waits).
+3. In a second short transaction: check again what could have changed, then save an `ai_draft` with
+   the same JSON as `input_snapshot` and status `DRAFT`.
+If the writer fails, nothing is saved and the user gets a 503 message; the rule-based facts still show.
+
+**The facts (minimum data).** All instructions are in `Prompts`: use only the given facts, never
+invent anything, call the student only by the first name, plain text. `AiFacts.firstName` skips
+initials ("K. A. Kasun Perera" -> "Kasun"). Never sent: full name, student code, phone, school,
+parent, or any other student's name (only class averages).
+
+| Type | Asked by | Facts sent | Who sees the text |
+|---|---|---|---|
+| `RISK_EXPLANATION` (A1) | owner, office, teacher | first name, grade, subjects, the rule reasons | only the person who asked, on the at-risk page, marked "AI explanation"; never students or parents, so not reviewed |
+| `PROGRESS_SUMMARY` (A2) | owner, class teacher | first name, subject, grade, month, sessions attended / held (closed sessions of that month), **released** papers of that month (score or absent, %, class average %, the teacher's feedback) | the teacher; after **approval** also the student and parent (My results + `PROGRESS_SUMMARY` notice) |
+| `FEEDBACK` (A3) | owner, class teacher | first name, subject, grade, paper title, score, %, class average %, the student's last 5 earlier % in the class | the teacher; "Use" approves it and puts the text in the grid's feedback box; it is saved only when the teacher presses Save marks |
+| `PAPER` (A3) | owner, class teacher | subject, grade, exam level, topic, number of questions, highest mark, the teacher's notes | the teacher; once approved it can be printed (with or without the marking guide). It never creates a `paper` row |
+
+**Review.** `PUT /api/ai-drafts/{id}` saves edits; `/approve` (with the final text) and `/reject` are
+final. Only the owner and the class's teacher review; the row is locked first, so a double click can't
+notify twice. One summary per student, class and month unless the earlier one was rejected.
+
+**At-risk rules** (`RiskRules`, plain code, unit-tested; the AI never decides who is at risk):
+
+| Rule | Points |
+|---|---|
+| Attendance in closed sessions of the last 4 weeks (at least 2 sessions): below 50 % / below 75 % | 3 / 2 |
+| Overdue invoices (`FeeRules`): 1 / 2 or more (owner and office only; teachers never see fees) | 1 / 2 |
+| Latest paper sat in the last 3 months below 40 % | 2 |
+| Latest paper 15 points or more below the average of the earlier ones (last 3 months) | 1 |
+
+A student is listed from **3 points**. Teachers only see their own classes' attendance and papers.

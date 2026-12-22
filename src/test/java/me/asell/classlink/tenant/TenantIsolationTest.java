@@ -431,6 +431,41 @@ class TenantIsolationTest extends IntegrationTest {
                 .with(host(slug + ".localhost")).with(xsrf()).cookie(user));
     }
 
+    // ---- AI (feat/ai) ----
+
+    @Test
+    void anotherInstitutesAtRiskStudentsAndAiDraftsAreOutOfReach() throws Exception {
+        Cookie nalandaOwner = login(nalandaSlug, ownerEmail(nalandaSlug), PASSWORD);
+        Long teacher = createUser(nalanda, Role.TEACHER, "teacher6@nalanda.test");
+        Long physics = createDailyCourse(nalandaSlug, nalandaOwner, "Physics", teacher);
+        Long maths = createDailyCourse(nalandaSlug, nalandaOwner, "Maths", teacher);
+        Long kid = idFrom(registerStudent(nalandaSlug, nalandaOwner, "Absent Kid"), "$.id");
+        enrollStudent(nalandaSlug, nalandaOwner, kid, physics);
+        enrollStudent(nalandaSlug, nalandaOwner, kid, maths);
+        LocalDate today = LocalDate.now(ZoneId.of("Asia/Colombo"));
+        for (Long course : List.of(physics, maths)) {
+            putAs(nalandaSlug, nalandaOwner, "/api/sessions/" + sessionOn(nalandaSlug, nalandaOwner, course, today)
+                    + "/close", null).andExpect(status().isOk());
+        }
+        getAs(nalandaSlug, nalandaOwner, "/api/risk").andExpect(jsonPath("$.length()").value(1));
+        Long draft = idFrom(postAs(nalandaSlug, nalandaOwner, "/api/courses/" + physics + "/paper-drafts",
+                Map.of("topic", "Waves", "questions", 3, "maxMarks", 30)).andExpect(status().isCreated()), "$.id");
+
+        Cookie royalOwner = login(royalSlug, ownerEmail(royalSlug), PASSWORD);
+        getAs(royalSlug, royalOwner, "/api/risk").andExpect(jsonPath("$.length()").value(0));
+        postAs(royalSlug, royalOwner, "/api/risk/" + kid + "/explanation", null).andExpect(status().isConflict());
+        getAs(royalSlug, royalOwner, "/api/ai-drafts/" + draft).andExpect(status().isNotFound());
+        putAs(royalSlug, royalOwner, "/api/ai-drafts/" + draft, Map.of("content", "x")).andExpect(status().isNotFound());
+        putAs(royalSlug, royalOwner, "/api/ai-drafts/" + draft + "/approve", Map.of("content", "x"))
+                .andExpect(status().isNotFound());
+        putAs(royalSlug, royalOwner, "/api/ai-drafts/" + draft + "/reject", null).andExpect(status().isNotFound());
+        getAs(royalSlug, royalOwner, "/api/courses/" + physics + "/ai-drafts?type=PAPER")
+                .andExpect(status().isNotFound());
+        postAs(royalSlug, royalOwner, "/api/courses/" + physics + "/students/" + kid + "/summaries",
+                Map.of("month", YearMonth.from(today).toString())).andExpect(status().isNotFound());
+        getAs(nalandaSlug, nalandaOwner, "/api/ai-drafts/" + draft).andExpect(jsonPath("$.status").value("DRAFT"));
+    }
+
     // ---- Reports (feat/reports) ----
 
     @Test

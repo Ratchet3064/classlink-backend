@@ -46,6 +46,7 @@ services:
       JWT_SECRET: ${JWT_SECRET}
       APP_COOKIE_SECURE: "true"   # production is always HTTPS
       APP_UPLOAD_DIR: /data/uploads
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}   # empty = AI off
       TZ: Asia/Colombo
     ports:
       # nginx on the host proxies /api here; not exposed to the internet

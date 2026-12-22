@@ -151,13 +151,30 @@ API in three places. All of them follow these guardrails:
 | # | Feature | Problem it solves | How it works |
 |---|---|---|---|
 | A1 | **At-risk students** | Office staff miss students who slowly fall behind | A **rule-based** score (attendance in the last 4 weeks, months unpaid, marks trend) flags students. The score is plain code, testable and fair. AI only writes a short plain-language explanation of *why* the rules flagged the student, for staff and teachers. |
-| A2 | **Parent progress summary** | Parents don't have time to read a table of marks | Monthly, AI drafts a short summary of a child's attendance and results. The teacher reviews and approves it; then the parent sees it. |
+| A2 | **Parent progress summary** | Parents don't have time to read a table of marks | For a chosen month, AI drafts a short summary of a child's attendance and results. The teacher reviews and approves it; then the student and parent see it. |
 | A3 | **Paper and feedback drafts** | Writing papers and feedback takes most of a teacher's time | A teacher asks for a draft paper (topic, grade, number of questions) or draft feedback for a student's mark. The teacher edits and approves before it is used. |
 
 What could go wrong, and our answer:
 - Wrong facts in a summary: the summary is generated only from the stored snapshot, and the teacher checks it.
 - Unfair or harsh feedback: teacher approval is required; the prompt asks for encouraging, specific feedback.
 - Bias in risk flags: the flag itself comes from transparent rules, not from AI.
+- The AI is down or not set up: nothing is saved, the user gets a clear message, and everything
+  else (including the rule-based at-risk list) keeps working.
+
+Decisions for `feat/ai`:
+- **A2 is started by the teacher** ("Draft summaries" on the class page, one request per student),
+  not by a monthly job, so the AI only runs when someone will read the result.
+- **A3 is both:** feedback suggestions in the marks grid and paper drafts (questions + marking guide,
+  printable). A paper draft never creates a paper; the teacher creates it as before.
+- **Approving a summary notifies** the student and parent (`PROGRESS_SUMMARY` -> My results).
+- **A1 explanations are for staff only** (never shown to students or parents), so they need no
+  approval; each person sees only the explanations they asked for.
+- **No API key yet:** tests use a fake writer and never call Claude. Without `ANTHROPIC_API_KEY` the
+  AI buttons say "AI is not set up". `APP_AI_FAKE=true` gives fixed sample texts for local demos.
+- **Model: Claude Opus 5.5 everywhere, for now.** About 1–2 US cents per summary or feedback, so
+  quality for parents matters more than the saving; Sonnet 5.5 is the first thing to try if costs
+  grow (reasons and prices: `architecture.md` section 11).
+- **How well it works:** to be filled in after trying it with a real key.
 
 ## 6. Non-functional requirements
 

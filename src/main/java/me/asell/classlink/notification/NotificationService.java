@@ -5,6 +5,7 @@ import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
+import java.time.YearMonth;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -13,6 +14,7 @@ import java.util.Locale;
 import java.util.Map;
 import me.asell.classlink.common.NotFoundException;
 import me.asell.classlink.common.PageResponse;
+import me.asell.classlink.course.Course;
 import me.asell.classlink.course.CourseSession;
 import me.asell.classlink.exam.Paper;
 import me.asell.classlink.fee.FeeInvoice;
@@ -102,6 +104,16 @@ public class NotificationService {
             notify(r.user(), NotificationType.RESULTS_RELEASED, "Results: " + course,
                     "%s results for %s (%s, %s) are out.".formatted(
                             r.possessive(), paper.getTitle(), course, DAY.format(paper.getHeldOn())));
+        }
+    }
+
+    /** A teacher approved a month's progress summary: to the student and the parent. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void progressSummary(Student student, Course course, YearMonth month) {
+        for (Recipient r : studentsAndParents(List.of(student))) {
+            notify(r.user(), NotificationType.PROGRESS_SUMMARY, "Progress summary: " + course.getName(),
+                    "%s progress summary for %s (%s) is ready.".formatted(
+                            r.possessive(), course.getName(), MONTH.format(month)));
         }
     }
 
