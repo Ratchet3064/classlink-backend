@@ -1,6 +1,7 @@
 package me.asell.classlink.exam;
 
 import jakarta.persistence.LockModeType;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -21,6 +22,10 @@ public interface PaperRepository extends JpaRepository<Paper, Long> {
 
     /** Newest first, for the class page. */
     List<Paper> findByCourseIdOrderByHeldOnDescIdDesc(Long courseId);
+
+    /** Reports: every class's papers held between two dates, with the class. */
+    @Query("select p from Paper p join fetch p.course where p.heldOn between :from and :to order by p.heldOn, p.id")
+    List<Paper> findHeldBetween(@Param("from") LocalDate from, @Param("to") LocalDate to);
 
     /** Oldest first, for progress over time. */
     List<Paper> findByCourseIdOrderByHeldOnAscIdAsc(Long courseId);

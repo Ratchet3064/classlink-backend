@@ -88,6 +88,8 @@ Inside a feature package:
   through a controller that checks who may see them.
 - **Marks:** no `mark` row = absent (not 0). Results are calculated, never stored. Students and
   parents only see papers with `released_at` set.
+- **Reports** (`report/`) are calculated on request from plain JPQL rows (interface projections), grouped
+  in Java, never stored. Income is by payment date; attendance counts only closed sessions.
 - **Money:** `BigDecimal` / `DECIMAL(10,2)`. **Dates:** `LocalDate` / `LocalTime`, zone Asia/Colombo.
   Inject `Clock` for "now" so tests can control time.
 - **Config:** all secrets via environment variables / `.env`. Add every new variable to `.env.example`.

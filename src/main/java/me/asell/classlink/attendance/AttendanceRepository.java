@@ -1,5 +1,6 @@
 package me.asell.classlink.attendance;
 
+import java.time.LocalDate;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -32,6 +33,27 @@ public interface AttendanceRepository extends JpaRepository<Attendance, Long> {
             group by a.session.id, a.status
             """)
     List<SessionCount> countBySession(@Param("sessionIds") Collection<Long> sessionIds);
+
+    /** Reports: students per class, day and status, for closed sessions between two dates. */
+    @Query("""
+            select c.id as courseId, c.name as courseName, s.date as date, a.status as status, count(a) as students
+            from Attendance a join a.session s join s.course c
+            where s.status = me.asell.classlink.course.SessionStatus.CLOSED and s.date between :from and :to
+            group by c.id, c.name, s.date, a.status
+            """)
+    List<DayCount> countClosedBetween(@Param("from") LocalDate from, @Param("to") LocalDate to);
+
+    interface DayCount {
+        Long getCourseId();
+
+        String getCourseName();
+
+        LocalDate getDate();
+
+        AttendanceStatus getStatus();
+
+        long getStudents();
+    }
 
     interface SessionCount {
         Long getSessionId();

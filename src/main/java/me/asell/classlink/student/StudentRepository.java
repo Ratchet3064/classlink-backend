@@ -17,6 +17,9 @@ public interface StudentRepository extends JpaRepository<Student, Long> {
 
     List<Student> findByParentIdOrderByFullNameAsc(Long parentUserId);
 
+    /** Reports: the number of active students. */
+    long countByActiveTrue();
+
     /** Search box on the Students page: part of the name, code or phone. An empty q lists everyone. */
     @Query("""
             select s from Student s

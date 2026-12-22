@@ -295,6 +295,19 @@ whole class as absent.
   active enrolment in the class. It is sent as an attachment with `X-Content-Type-Options: nosniff`.
 - Deleting removes the row first, then the file.
 
+**Owner reports** (`ReportService`, `GET /api/reports/dashboard`, owner only): the owner's home page.
+Calculated on each request from plain JPQL rows and grouped in Java; nothing is stored.
+- **Income** is cash received: the amounts of the invoices each payment paid, counted in the month of
+  the payment's `paid_at`, per class, for the last 6 months. A December fee paid in January counts in
+  January, so the figures match the receipts. Unpaid and waived invoices never count.
+- **Unpaid** = UNPAID invoices of this month and earlier, per class; the overdue part uses `FeeRules`.
+- **Attendance** = PRESENT ÷ marked students, per week (Monday to Sunday) for 12 weeks, and per class
+  for the last 4 weeks against the 4 before. Only **closed** sessions count: an open session has only
+  its present students marked and would look like 100 %.
+- **Results by class**: papers of the last 6 months with at least one mark; each paper's class average
+  in % (absent students left out, `PaperStatistics`), then the average of those per class.
+- `ReportService.dashboard(LocalDate)` takes the day, so tests can look at the report "as of" next month.
+
 The at-risk score is **not stored**: `RiskScoreService` calculates it from attendance, invoices
 and marks when needed.
 
@@ -320,7 +333,7 @@ me.asell.classlink
 ├── exam/          Paper, Mark, PaperService, PaperStatistics, ResultService, PaperController
 ├── material/      Material, FileStorage, MaterialService, MaterialController
 ├── notification/  Notification, NotificationService, EmailSender, LogEmailSender, EmailNotifier
-├── report/
+├── report/        ReportService (owner dashboard), ReportController
 ├── audit/         AuditLog, AuditService, AuditLogController (owner's page)
 ├── ai/            ClaudeClient, RiskScoreService, AiDraft, AiDraftService, AiController
 └── health/        HealthController
