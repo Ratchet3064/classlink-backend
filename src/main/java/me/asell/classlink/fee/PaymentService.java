@@ -79,7 +79,7 @@ public class PaymentService {
                 .orElseThrow(() -> new NotFoundException("Receipt not found")));
     }
 
-    static String formatReceiptNo(int number) {
+    public static String formatReceiptNo(int number) {
         return String.format("R%06d", number);
     }
 
