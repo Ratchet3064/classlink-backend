@@ -147,9 +147,12 @@ class DemoDataTest extends IntegrationTest {
         assertThat(JsonPath.<List<?>>read(classes, "$")).hasSize(6);
         registerStudent(VERTEX, owner, "Visitor Test Student").andExpect(status().isCreated());
 
-        demoDataService.rebuildAll(threeAm);
+        // Built late in the evening this time (like a first start at night): today still has its sessions.
+        demoDataService.rebuildAll(threeAm.withHour(23));
 
         owner = login(VERTEX, "owner@vertex.example", PASSWORD);
+        getAs(VERTEX, owner, "/api/sessions?date=" + threeAm.toLocalDate())
+                .andExpect(jsonPath("$.length()", greaterThan(0)));
         getAs(VERTEX, owner, "/api/reports/dashboard")
                 .andExpect(jsonPath("$.headline.activeStudents").value(92));
         getAs(VERTEX, owner, "/api/students?q=Visitor&page=0").andExpect(status().isOk())

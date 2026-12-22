@@ -167,11 +167,12 @@ public class DemoBuilder {
         List<Course> courses = createClasses(plan, teachers);
         List<DemoStudent> students = createStudents(plan, institute, courses, hash, domain, random, start, today);
 
-        // Sessions only ever come from SessionGenerator: run it "as of" every 4 weeks of the history, then today.
+        // Sessions only ever come from SessionGenerator: run it "as of" every 4 weeks of the history, then
+        // as of midnight today, so today keeps all its sessions even when the build runs in the evening.
         for (LocalDate t = start; t.isBefore(today); t = t.plusDays(SessionGenerator.DAYS_AHEAD)) {
             sessionGenerator.generate(t.atStartOfDay());
         }
-        sessionGenerator.generate(now);
+        sessionGenerator.generate(today.atStartOfDay());
 
         Map<Long, Set<Long>> presentBySession = takeAttendance(students, office, today, random);
         createFees(students, office, owner, start, now, random);
