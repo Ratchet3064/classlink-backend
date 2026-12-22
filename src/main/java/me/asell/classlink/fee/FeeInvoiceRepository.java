@@ -38,6 +38,14 @@ public interface FeeInvoiceRepository extends JpaRepository<FeeInvoice, Long> {
     List<Enrollment> findEnrollmentsWithoutInvoice(@Param("month") YearMonth month,
                                                    @Param("lastDayOfMonth") LocalDate lastDayOfMonth);
 
+    /** Unpaid invoices nobody was told about yet. FeeRules decides in Java which of them are overdue. */
+    @Query("""
+            select i from FeeInvoice i join fetch i.student join fetch i.course
+            where i.status = me.asell.classlink.fee.InvoiceStatus.UNPAID and i.overdueNotifiedAt is null
+            order by i.student.id, i.month, i.id
+            """)
+    List<FeeInvoice> findUnpaidNotYetNotified();
+
     /** The Fees page. courseId and status may be null (= all); q is part of the student's name or code. */
     @Query("""
             select i from FeeInvoice i join i.student s join i.course c

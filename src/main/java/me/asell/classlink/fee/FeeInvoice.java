@@ -55,6 +55,10 @@ public class FeeInvoice extends TenantScopedEntity {
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;
 
+    /** When the "fees overdue" notice went out. NULL = not yet; it is sent only once. */
+    @Column(name = "overdue_notified_at")
+    private LocalDateTime overdueNotifiedAt;
+
     protected FeeInvoice() {
         // for JPA
     }
@@ -75,6 +79,10 @@ public class FeeInvoice extends TenantScopedEntity {
     public void waive(String reason) {
         this.status = InvoiceStatus.WAIVED;
         this.waiveReason = reason;
+    }
+
+    public void markOverdueNotified(LocalDateTime now) {
+        this.overdueNotifiedAt = now;
     }
 
     public Student getStudent() {
@@ -107,5 +115,9 @@ public class FeeInvoice extends TenantScopedEntity {
 
     public LocalDateTime getCreatedAt() {
         return createdAt;
+    }
+
+    public LocalDateTime getOverdueNotifiedAt() {
+        return overdueNotifiedAt;
     }
 }
