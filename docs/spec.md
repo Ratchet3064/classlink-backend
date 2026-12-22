@@ -200,6 +200,16 @@ Decisions for `feat/ai`:
 5. Demo video, 3 to 5 minutes.
 6. Live presentation, including changing code on the spot.
 
+Decisions for `feat/demo-data`:
+- **Two fictional institutes:** Vertex Academy (`vertex`, the main demo) and the small Prism Tuition
+  (`prism`), to show that institutes can't see each other's data.
+- **Rebuilt every night** at 03:00 (with `APP_DEMO_DATA=true`), with dates relative to today, so
+  visitors may change anything and the data never looks old.
+- **One-click demo logins** on their login page, one per role. Demo passwords can't be changed and
+  demo logins can't be deactivated, so no visitor can lock others out.
+- **Real AI on the live site** with a daily limit per institute (`APP_AI_DAILY_LIMIT`, default 100), so
+  public visitors can't run up the bill. No AI texts are pre-written.
+
 ## 8. Out of scope (for the one-week build)
 
 Online card payments, SMS gateway, native mobile apps, multiple roles per user, cross-institute

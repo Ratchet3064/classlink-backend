@@ -156,6 +156,30 @@ Try it locally (with a key or `APP_AI_FAKE=true`):
 3. In a paper's marks grid, press the sparkle next to a saved score, edit and **Use**, then **Save marks**.
 4. Class -> **Paper drafts**: draft, approve, print with or without the marking guide.
 
+## Demo institutes
+
+With `APP_DEMO_DATA=true` the backend creates two fictional institutes when it starts (if they
+don't exist yet) and rebuilds them every night at 03:00, with dates relative to today:
+
+| Institute | Address | What's in it |
+|---|---|---|
+| Vertex Academy | https://vertex.class.asell.me (locally http://vertex.localhost:5173) | 92 students, 6 classes, 4 teachers, 16 weeks of attendance, fees, papers and marks |
+| Prism Tuition | https://prism.class.asell.me (locally http://prism.localhost:5173) | 10 students, 1 class, 4 weeks: shows that institutes are kept apart |
+
+Every login uses the password `classlink-demo`. The login page has a button for each:
+
+| Role | Vertex | Prism |
+|---|---|---|
+| Owner | `owner@vertex.example` | `owner@prism.example` |
+| Office staff | `office@vertex.example` | (the owner takes the fees) |
+| Teacher | `teacher@vertex.example` (both Combined Maths classes) | `teacher@prism.example` |
+| Student | `VA-00001` | `PT-00001` |
+| Parent | `parent@vertex.example` (two children) | `parent@prism.example` |
+
+Visitors may change anything; the night undoes it. Passwords can't be changed and logins can't be
+deactivated there, so nobody locks the others out. Only institutes marked as demo are ever rebuilt.
+Details: [`docs/architecture.md`](docs/architecture.md), section 12.
+
 ## API so far
 
 | Method | Path | Who | What |
@@ -270,6 +294,7 @@ src/main/java/me/asell/classlink/
   material/   Material, MaterialService, FileStorage (the only class that touches the upload folder)
   report/     ReportService (owner dashboard, calculated on request), ReportController
   ai/         AiWriter (ClaudeAiWriter is the only class that calls Claude), Prompts, RiskRules, AiDraftService
+  demo/       DemoPlans (what the demo institutes contain), DemoBuilder, DemoDataService, DemoScheduler (03:00)
   health/     HealthController
 src/main/resources/
   application.yml
@@ -291,6 +316,9 @@ from `.env` (git-ignored). On the VPS they are in `/opt/classlink/.env`.
 
 Uploaded materials go to `APP_UPLOAD_DIR` (default `./uploads`). In Docker Compose it is
 `/data/uploads`, the named volume `uploads`, so files survive a new image. Back it up with the database.
+
+AI: `ANTHROPIC_API_KEY` turns it on; `APP_AI_DAILY_LIMIT` (default 100) caps the AI drafts per
+institute per day. The live site also sets `APP_DEMO_DATA=true` for the demo institutes.
 
 > **Updating an existing VPS to `feat/papers-marks`:** `infra/nginx.conf` now allows 25 MB uploads
 > (`client_max_body_size`). Copy it again by hand (step 5 below) and reload nginx; the volume is
@@ -345,7 +373,8 @@ sudo ln -s /etc/nginx/sites-available/classlink /etc/nginx/sites-enabled/classli
 sudo nginx -t && sudo systemctl reload nginx
 
 # 6. Production settings: create /opt/classlink/.env from .env.example with strong passwords
-#    and APP_BASE_DOMAIN=class.asell.me
+#    and APP_BASE_DOMAIN=class.asell.me; for the public demo also APP_DEMO_DATA=true and
+#    ANTHROPIC_API_KEY=<key> (then: cd /opt/classlink && docker compose up -d)
 ```
 
 Why Let's Encrypt and not Cloudflare SSL: Cloudflare's free certificate covers only one level of

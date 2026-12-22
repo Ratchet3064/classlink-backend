@@ -27,7 +27,7 @@ Root package `me.asell.classlink`, one package per feature:
 
 ```
 config/  common/  tenant/  auth/  user/  student/  course/  fee/  attendance/
-exam/  material/  notification/  report/  audit/  ai/  health/
+exam/  material/  notification/  report/  audit/  ai/  demo/  health/
 ```
 
 Inside a feature package:
@@ -97,6 +97,11 @@ Inside a feature package:
   writer, then save in a second step that checks again. AI output is only ever an `ai_draft`;
   students and parents see only `APPROVED` drafts. Tests use `support/FakeAiWriter` (`fakeAi` in
   `IntegrationTest`) and never call Claude. The at-risk score is plain code in `RiskRules`.
+  `AiDailyLimit.check()` goes in step 1 of every new AI request (429 over the limit).
+- **Demo data** (`demo/`): only `DemoDataService` deletes data, and only from institutes with
+  `demo = true` and a demo slug. A new tenant table must be added to `DemoDataService.CLEAR_ORDER`
+  (children first). The builder uses the app's entities and services (sessions from `SessionGenerator`),
+  never native SQL. Changes that could lock visitors out call `DemoGuard.requireNotDemo()`.
 - **Money:** `BigDecimal` / `DECIMAL(10,2)`. **Dates:** `LocalDate` / `LocalTime`, zone Asia/Colombo.
   Inject `Clock` for "now" so tests can control time.
 - **Config:** all secrets via environment variables / `.env`. Add every new variable to `.env.example`.

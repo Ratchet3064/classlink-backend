@@ -337,6 +337,7 @@ me.asell.classlink
 ├── audit/         AuditLog, AuditService, AuditLogController (owner's page)
 ├── ai/            AiWriter (+ ClaudeAiWriter, UnavailableAiWriter, SampleAiWriter, AiConfig), Prompts,
 │                  AiFacts, RiskRules, RiskScoreService, AiDraft, AiDraftService, AiController, RiskController
+├── demo/          DemoPlan(s), DemoBuilder, DemoDataService, DemoScheduler, DemoLogins (section 12)
 └── health/        HealthController
 ```
 
@@ -415,7 +416,9 @@ are skipped (not failed) until the VPS is ready. Test and build jobs always run.
 - Backend variables: `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`, `MYSQL_ROOT_PASSWORD`,
   `JWT_SECRET`, `APP_COOKIE_SECURE`, `APP_BASE_DOMAIN`, `APP_UPLOAD_DIR` (where materials are
   stored; `/data/uploads` in Docker, a named volume), `ANTHROPIC_API_KEY` (empty = AI off),
-  `APP_AI_FAKE` (`true` = fixed sample texts instead of the AI, for local demos; never in production).
+  `APP_AI_FAKE` (`true` = fixed sample texts instead of the AI, for local demos; never in production),
+  `APP_AI_DAILY_LIMIT` (AI drafts per institute per day, default 100), `APP_DEMO_DATA` (`true` = the
+  public demo institutes, section 12).
 - Frontend variables: `VITE_BASE_DOMAIN` (public, baked into the build, not a secret).
 
 ## 11. AI design
@@ -446,6 +449,11 @@ Sonnet is also too expensive, and then with code changes for refusals.
 
 Integration tests replace the writer with `support/FakeAiWriter` (`@Primary`), which records what it
 was sent, so tests prove which facts reach the AI. No test or CI run calls Claude.
+
+**Daily limit.** `AiDailyLimit` allows `APP_AI_DAILY_LIMIT` (default 100) drafts per institute per day,
+counted from `ai_draft.created_at`. It is checked in step 1, before the AI is asked; over the limit the
+answer is 429 "Today's AI limit for this institute is reached". Failed calls save nothing, so they don't
+count. It keeps the public demo (section 12) from running up the API bill.
 
 **One draft = three steps** (`AiDraftService`, `RiskScoreService.explain`):
 1. In a short transaction: check who may ask (`CourseService.findVisible`), gather the facts and turn
@@ -481,3 +489,34 @@ notify twice. One summary per student, class and month unless the earlier one wa
 | Latest paper 15 points or more below the average of the earlier ones (last 3 months) | 1 |
 
 A student is listed from **3 points**. Teachers only see their own classes' attendance and papers.
+
+## 12. Demo institutes
+
+The live site has two public demo institutes, switched on with `APP_DEMO_DATA=true`:
+**Vertex Academy** (`vertex`, codes `VA-00001`: 92 students, 6 classes, 4 teachers, 16 weeks of
+history) and **Prism Tuition** (`prism`, `PT-00001`: 10 students, 1 class, 4 weeks), which shows that
+institutes can't see each other. Both are fictional. Their logins are on their login page
+(`DemoLogins`, password `classlink-demo`).
+
+- `institute.demo` (V8) marks them. **Only an institute with `demo = true` and one of the two slugs is
+  ever cleared**; both slugs are reserved, so nobody can sign up with them.
+- `DemoScheduler`: builds a missing demo institute when the app starts, and rebuilds both every night at
+  03:00 (after the fee and session jobs), so visitors' changes are gone each morning.
+- `DemoDataService.rebuild`: in **one transaction** (a failed build keeps the old data), as that tenant:
+  JPQL bulk deletes of every tenant table in foreign-key order (`CLEAR_ORDER`; a new tenant table must be
+  added there), each also with `where e.instituteId = :institute` as a second guard; then `DemoBuilder`.
+  Material files are deleted after the commit. This is the one place `audit_log` rows are deleted, and
+  only for demo institutes.
+- `DemoBuilder` turns a `DemoPlan` (plain data in `DemoPlans`) into rows with the app's own entities and
+  services, with dates relative to today and a fixed random seed (same people every night):
+  - sessions only from `SessionGenerator`, run "as of" every 4 weeks of the history and then today
+  - past sessions closed with attendance; each student is regular, average or slipping, so about 6 are flagged at risk
+  - invoices every month, most paid on realistic dates (receipts numbered in date order), a few overdue
+  - a paper every two weeks per class, with marks and some teacher comments; the newest may still be unreleased
+  - the office cancels and moves a session next week, and the owner waives one invoice: real service calls, so they are audited and send notices
+  - absence, results and overdue notices
+  - two small PDF materials (`src/main/resources/demo/`)
+- No AI drafts are pre-made: every AI text in the demo was really written by the AI and reviewed live.
+- **No lock-outs:** in a demo institute nobody can change or reset a password or deactivate a login
+  (`DemoGuard`, 409). Everything else can be changed. One BCrypt hash is shared by all demo accounts,
+  so a build takes about 10 seconds.
