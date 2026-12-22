@@ -431,6 +431,45 @@ class TenantIsolationTest extends IntegrationTest {
                 .with(host(slug + ".localhost")).with(xsrf()).cookie(user));
     }
 
+    // ---- Reports (feat/reports) ----
+
+    @Test
+    void anotherInstitutesMoneyAttendanceAndResultsStayOutOfTheDashboard() throws Exception {
+        Cookie nalandaOwner = login(nalandaSlug, ownerEmail(nalandaSlug), PASSWORD);
+        Long course = createDailyCourse(nalandaSlug, nalandaOwner, "Physics",
+                createUser(nalanda, Role.TEACHER, "teacher5@nalanda.test"));
+        Long paid = idFrom(registerStudent(nalandaSlug, nalandaOwner, "Paid Kid"), "$.id");
+        Long unpaid = idFrom(registerStudent(nalandaSlug, nalandaOwner, "Unpaid Kid"), "$.id");
+        enrollStudent(nalandaSlug, nalandaOwner, paid, course);
+        enrollStudent(nalandaSlug, nalandaOwner, unpaid, course);
+        payInvoices(nalandaSlug, nalandaOwner, paid, invoiceIds(nalandaSlug, nalandaOwner, paid))
+                .andExpect(status().isCreated());
+        LocalDate today = LocalDate.now(ZoneId.of("Asia/Colombo"));
+        Long session = sessionOn(nalandaSlug, nalandaOwner, course, today);
+        scan(nalandaSlug, nalandaOwner, session, "TS-00001");
+        putAs(nalandaSlug, nalandaOwner, "/api/sessions/" + session + "/close", null).andExpect(status().isOk());
+        Long paper = idFrom(postAs(nalandaSlug, nalandaOwner, "/api/courses/" + course + "/papers",
+                Map.of("title", "Unit test 1", "heldOn", today.toString(), "maxMarks", 50)), "$.id");
+        putAs(nalandaSlug, nalandaOwner, "/api/papers/" + paper + "/marks",
+                Map.of("marks", List.of(Map.of("studentId", paid, "score", 40)))).andExpect(status().isOk());
+
+        getAs(nalandaSlug, nalandaOwner, "/api/reports/dashboard")
+                .andExpect(jsonPath("$.headline.activeStudents").value(2))
+                .andExpect(jsonPath("$.income.courses.length()").value(1))
+                .andExpect(jsonPath("$.unpaid.length()").value(1))
+                .andExpect(jsonPath("$.attendance.courses.length()").value(1))
+                .andExpect(jsonPath("$.results.length()").value(1));
+        getAs(royalSlug, login(royalSlug, ownerEmail(royalSlug), PASSWORD), "/api/reports/dashboard")
+                .andExpect(jsonPath("$.headline.activeStudents").value(0))
+                .andExpect(jsonPath("$.headline.receivedThisMonth").value(0))
+                .andExpect(jsonPath("$.headline.unpaid").value(0))
+                .andExpect(jsonPath("$.headline.attendancePercent").doesNotExist())
+                .andExpect(jsonPath("$.income.courses.length()").value(0))
+                .andExpect(jsonPath("$.unpaid.length()").value(0))
+                .andExpect(jsonPath("$.attendance.courses.length()").value(0))
+                .andExpect(jsonPath("$.results.length()").value(0));
+    }
+
     @Test
     void anotherInstitutesAuditLogIsInvisible() throws Exception {
         Cookie nalandaOwner = login(nalandaSlug, ownerEmail(nalandaSlug), PASSWORD);
