@@ -14,6 +14,9 @@ public interface InstituteRepository extends JpaRepository<Institute, Long> {
 
     boolean existsBySlug(String slug);
 
+    /** Also inactive ones (the demo builder must never create a second institute with the same slug). */
+    Optional<Institute> findBySlug(String slug);
+
     /** Every running institute, for jobs that do something for each of them (see FeeScheduler). */
     List<Institute> findByActiveTrue();
 
