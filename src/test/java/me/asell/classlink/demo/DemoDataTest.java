@@ -96,10 +96,17 @@ class DemoDataTest extends IntegrationTest {
                 .andExpect(jsonPath("$.length()", greaterThan(0)))
                 .andExpect(jsonPath("$[0].status").value("SCHEDULED"));
 
-        // The audit log shows the office's changes and the owner's waiver.
+        // The audit log shows the office's changes and the owner's waiver, dated when they happened
+        // (the waiver in the first month of the history, the session changes yesterday), not at build time.
         String audit = getAs(VERTEX, owner, "/api/audit-log?page=0").andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
         assertThat(audit).contains("SESSION_CANCELLED", "SESSION_MOVED", "FEE_WAIVED");
+        LocalDateTime waived = LocalDateTime.parse(
+                JsonPath.<List<String>>read(audit, "$.items[?(@.action == 'FEE_WAIVED')].createdAt").get(0));
+        assertThat(waived).isBefore(threeAm.minusMonths(5));
+        LocalDateTime cancelled = LocalDateTime.parse(
+                JsonPath.<List<String>>read(audit, "$.items[?(@.action == 'SESSION_CANCELLED')].createdAt").get(0));
+        assertThat(cancelled).isEqualTo(threeAm.toLocalDate().minusDays(1).atTime(16, 30));
     }
 
     @Test
@@ -140,6 +147,7 @@ class DemoDataTest extends IntegrationTest {
     void theLoginPageGetsTheDemoLoginsOnlyForDemoInstitutes() throws Exception {
         getAs(VERTEX, null, "/api/institute").andExpect(status().isOk())
                 .andExpect(jsonPath("$.demo", is(true)))
+                .andExpect(jsonPath("$.studentCodePrefix").value("VA")) // the login hint shows VA-00042
                 .andExpect(jsonPath("$.demoLogins", hasSize(5)))
                 .andExpect(jsonPath("$.demoPassword").value(PASSWORD));
 
