@@ -165,10 +165,10 @@ ai_draft -> student / paper
 | `fee_invoice` | id, institute_id, student_id, course_id, month, amount, status, waive_reason, payment_id, created_at, overdue_notified_at | UNIQUE(student_id, course_id, month); status: UNPAID, PAID, WAIVED |
 | `payment` | id, institute_id, receipt_no, student_id, total, method, paid_at, received_by | UNIQUE(institute_id, receipt_no) |
 | `attendance` | id, institute_id, session_id, student_id, status, method, marked_at, marked_by (NULL = nightly job) | UNIQUE(session_id, student_id); status: PRESENT, ABSENT; method: DOOR, MANUAL, AUTO |
-| `paper` | id, institute_id, course_id, title, held_on, max_marks, created_by | |
-| `mark` | id, institute_id, paper_id, student_id, score, feedback | UNIQUE(paper_id, student_id) |
-| `material` | id, institute_id, course_id, title, file_path, uploaded_by, created_at | |
-| `notification` | id, institute_id, recipient_user_id, type, title, body, read_at (NULL = unread), created_at | type: ABSENT, ABSENCE_CORRECTED, FEES_OVERDUE, SESSION_CANCELLED, SESSION_MOVED |
+| `paper` | id, institute_id, course_id, title, held_on, max_marks, released_at (NULL = not released), created_by, created_at | |
+| `mark` | id, institute_id, paper_id, student_id, score DECIMAL(5,1), feedback, updated_at | UNIQUE(paper_id, student_id). No row = absent |
+| `material` | id, institute_id, course_id, title, file_name, content_type, size_bytes, storage_key, uploaded_by, created_at | UNIQUE(storage_key). The bytes are on disk, not in the table |
+| `notification` | id, institute_id, recipient_user_id, type, title, body, read_at (NULL = unread), created_at | type: ABSENT, ABSENCE_CORRECTED, FEES_OVERDUE, SESSION_CANCELLED, SESSION_MOVED, RESULTS_RELEASED |
 | `audit_log` | id, institute_id, actor_user_id, action, entity_type, entity_id, old_value (JSON), new_value (JSON), reason, created_at | insert-only |
 | `ai_draft` | id, institute_id, type, student_id, paper_id, input_snapshot (JSON), content, status, created_by, reviewed_by, reviewed_at | status: DRAFT, APPROVED, REJECTED |
 
@@ -258,6 +258,42 @@ whole class as absent.
   only to users with an email address. The only implementation, `LogEmailSender`, writes the user id
   and subject to the log (no address, no text). Real email = one more implementation.
 - Each user only reaches their own notifications: every query filters by the logged-in user's id.
+- Releasing a paper's results tells each student who has a mark and their parent (not absent ones).
+
+**Papers and marks** (`PaperService`): a paper belongs to one class and has a date and a highest mark.
+- **Who:** the owner and the class's teacher create papers, enter marks and release; office staff only
+  look. Every change first locks the paper's row (`findByIdForUpdate`), so a release can't slip in
+  while someone saves the grid.
+- **The grid** lists every student expected on the paper's date (`Enrollment.isExpectedOn`, as for
+  attendance) plus anyone who already has a mark. It is saved as a whole: unchanged rows are skipped.
+- **Absent = no mark row.** A blank score deletes the mark. Absent students are not counted in the
+  average, highest, lowest or rank, and are not the same as 0. Feedback needs a score.
+- A score is 0 to `max_marks` in half marks (41.5). Lowering `max_marks` below an existing mark is refused.
+- **Release** (`released_at`) can't be undone and needs at least one mark. Before it, students and
+  parents see nothing of the paper. After it, every change or removal of a mark is audited as
+  `MARK_CHANGED` (old and new score and feedback). A paper can be deleted only before release and
+  while it has no marks.
+
+**Results** (`ResultService`, `PaperStatistics`): calculated when asked, never stored.
+- Per paper: number sat, average (1 decimal), highest, lowest; per student: score, % of `max_marks`,
+  class average in %, rank and feedback.
+- **Rank** = 1 + the number of students with a better score, so ties share a rank (1, 2, 2, 4).
+- Teachers, the office and the owner see every paper with the rank. Students and parents
+  (`/api/results/mine`) see released papers only, and the rank only when the owner turned on
+  `institute.show_rank` (Settings, audited as `SETTINGS_CHANGED`).
+- The progress chart shows percentages, so papers with different highest marks can be compared.
+
+**Materials** (`MaterialService`, `FileStorage`): files for a class (notes, model papers).
+- PDF, JPEG or PNG up to 20 MB. The type is read from the file's first bytes (`%PDF-`, the PNG
+  signature, `FF D8 FF`), not from its name or the browser's claim. Spring refuses bigger uploads
+  (413); nginx allows 25 MB so that Spring, not nginx, gives the message.
+- Files are saved as `APP_UPLOAD_DIR/<institute id>/<random UUID>`: the user's file name never
+  becomes a path, and each institute has its own folder. On the VPS the folder is the Docker volume
+  `uploads`. Only `FileStorage` touches the disk.
+- Download goes through the API (`/api/materials/{id}/file`), never as a static file, so the same
+  checks as for the list apply: owner, office, the class's teacher, and students and parents with an
+  active enrolment in the class. It is sent as an attachment with `X-Content-Type-Options: nosniff`.
+- Deleting removes the row first, then the file.
 
 The at-risk score is **not stored**: `RiskScoreService` calculates it from attendance, invoices
 and marks when needed.
@@ -274,15 +310,15 @@ me.asell.classlink
 ├── ClassLinkApplication
 ├── config/        SecurityConfig, JpaConfig, ClockConfig, SchedulingConfig
 ├── common/        TenantScopedEntity, ApiError, GlobalExceptionHandler, exceptions
-├── tenant/        TenantContext, TenantFilter, TenantIdResolver, Institute, InstituteController
+├── tenant/        TenantContext, TenantFilter, TenantIdResolver, Institute, InstituteService, InstituteController (+ settings)
 ├── auth/          JwtService, JwtAuthFilter, AuthController, AuthService, CurrentUser
 ├── user/          AppUser, Role, UserRepository, UserService, UserController
 ├── student/       Student, StudentCodeService, Enrollment, TimetableService, StudentController
 ├── course/        Course, Hall, CourseSchedule, CourseController, CourseSession, SessionGenerator, SessionService
 ├── fee/           FeeInvoice, Payment, InvoiceService, PaymentService, FeeRules, FeeScheduler, MyFeesService
 ├── attendance/    Attendance, AttendanceService, AttendanceQueryService, SessionScheduler
-├── exam/          Paper, Mark
-├── material/
+├── exam/          Paper, Mark, PaperService, PaperStatistics, ResultService, PaperController
+├── material/      Material, FileStorage, MaterialService, MaterialController
 ├── notification/  Notification, NotificationService, EmailSender, LogEmailSender, EmailNotifier
 ├── report/
 ├── audit/         AuditLog, AuditService, AuditLogController (owner's page)
@@ -309,7 +345,8 @@ src/
 - `lib/tenant.ts` works out from `window.location.hostname` whether we are on the platform site
   (`class.asell.me`) or an institute (`royal.class.asell.me`), using `VITE_BASE_DOMAIN`.
 - Every API call goes through `lib/api.ts` (relative `/api/...` URLs, cookies included,
-  CSRF header added, errors turned into exceptions).
+  CSRF header added, errors turned into exceptions). File uploads use `apiUpload` (FormData).
+- Charts use Recharts (from `feat/papers-marks`: the progress chart in `features/results`).
 
 ## 8. Local development
 
@@ -362,7 +399,8 @@ are skipped (not failed) until the VPS is ready. Test and build jobs always run.
 - Backend reads `.env` via `spring.config.import=optional:file:.env[.properties]`; Docker
   Compose reads the same keys.
 - Backend variables: `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`, `MYSQL_ROOT_PASSWORD`,
-  `JWT_SECRET`, `APP_COOKIE_SECURE`, `APP_BASE_DOMAIN`, `ANTHROPIC_API_KEY` (from feat/ai).
+  `JWT_SECRET`, `APP_COOKIE_SECURE`, `APP_BASE_DOMAIN`, `APP_UPLOAD_DIR` (where materials are
+  stored; `/data/uploads` in Docker, a named volume), `ANTHROPIC_API_KEY` (from feat/ai).
 - Frontend variables: `VITE_BASE_DOMAIN` (public, baked into the build, not a secret).
 
 ## 11. AI design

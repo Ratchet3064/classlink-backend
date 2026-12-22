@@ -107,6 +107,18 @@ Decisions for `feat/notifications`:
   institute setting `show_rank` is on.
 - F27. Teachers upload class materials (PDFs, images); enrolled students can download them.
 
+Decisions for `feat/papers-marks`:
+- **Release step:** students and parents see a paper's marks only after the teacher presses
+  "Release results", which notifies them and can't be undone. Marks can be changed freely before
+  release; **after release every change or removal is audited** (this is how F24 is met).
+- **Blank = absent:** no mark means "did not sit". It is shown as "Absent", is not 0, and is left out
+  of the average, highest, lowest and rank. Ties share a rank (1, 2, 2, 4).
+- **Who changes things:** the class's teacher and the owner create papers, enter marks and upload
+  materials. Office staff can look but not change.
+- **Files on disk:** materials (PDF, JPEG, PNG, at most 20 MB) are stored in a folder on the server
+  (a Docker volume on the VPS), never in the database, and downloaded only through the API, which
+  checks who may see them.
+
 ### 4.7 Reports (`feat/reports`)
 - F28. OWNER dashboard: income per class (per month), unpaid fees, attendance trends, results by class.
 

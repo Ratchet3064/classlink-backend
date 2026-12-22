@@ -109,6 +109,18 @@ can't see or use another's students, classes, halls, teachers or parents.
 - A notice is saved in the same transaction as the change it describes. Email goes through the
   `EmailSender` interface after the transaction commits; for now it only writes a log line.
 
+## Papers, marks and materials
+
+- The owner and the class's teacher create **papers** and type marks into a grid (whole grid saved at
+  once). A blank score means absent: no row, not 0, and not counted in the average or rank.
+- **Release results** shows the paper to students and parents and notifies them. After release every
+  change to a mark is written to the audit log.
+- **Results** (average, highest, lowest, rank, %) are calculated when asked. Students see their rank
+  only if the owner turned it on in Settings.
+- **Materials** (PDF, JPEG, PNG, at most 20 MB) are stored on disk under
+  `APP_UPLOAD_DIR/<institute id>/<random name>` and downloaded only through the API, which checks who
+  may see them. Locally that is `./uploads` (git-ignored); on the VPS the Docker volume `uploads`.
+
 Details: [`docs/architecture.md`](docs/architecture.md), section 5.
 
 ## API so far
@@ -168,6 +180,20 @@ Details: [`docs/architecture.md`](docs/architecture.md), section 5.
 | GET | `/api/notifications?page=` | logged in | own notifications, newest first, 20 per page |
 | GET | `/api/notifications/unread-count` | logged in | the number on the bell |
 | PUT | `/api/notifications/{id}/read`, `/read-all` | logged in | mark own notifications as read |
+| GET, POST | `/api/courses/{id}/papers` | read: OWNER, STAFF, own TEACHER; add: OWNER, own TEACHER | a class's papers with statistics |
+| GET | `/api/papers/{id}` | OWNER, STAFF, own TEACHER | one paper |
+| PUT, DELETE | `/api/papers/{id}` | OWNER, own TEACHER | edit; delete only before release and without marks (else 409) |
+| GET, PUT | `/api/papers/{id}/marks` | read: + STAFF; save: OWNER, own TEACHER | the marks grid; save sends every row (`score: null` = absent) |
+| PUT | `/api/papers/{id}/release` | OWNER, own TEACHER | release results (notifies, can't be undone) |
+| GET | `/api/courses/{id}/students/{studentId}/results` | OWNER, STAFF, own TEACHER | one student's papers in a class (progress chart) |
+| GET | `/api/students/{id}/results` | OWNER, STAFF | a student's results in every class |
+| GET | `/api/results/mine` | STUDENT, PARENT | released results, own or each child's |
+| GET | `/api/courses/{id}/materials` | anyone who may see the class | a class's materials |
+| POST | `/api/courses/{id}/materials` | OWNER, own TEACHER | upload (multipart: `title`, `file`) |
+| GET | `/api/materials/{id}/file` | as the list | download (attachment) |
+| DELETE | `/api/materials/{id}` | OWNER, own TEACHER | delete row and file |
+| GET | `/api/materials/mine` | STUDENT, PARENT | materials of own or children's classes |
+| PUT | `/api/institute/settings` | OWNER | `{"showRank": true}` (audited) |
 | GET | `/api/audit-log?page=` | OWNER | who changed what and why, 50 per page |
 
 Errors are always JSON: `{"status": 400, "message": "...", "fieldErrors": {...}}`.
@@ -197,14 +223,16 @@ src/main/java/me/asell/classlink/
   fee/        FeeInvoice, Payment, InvoiceService, PaymentService, FeeScheduler (nightly job)
   attendance/ Attendance, AttendanceService (scan, mark, close), SessionScheduler (nightly job)
   notification/ Notification, NotificationService (all notice texts), EmailSender, LogEmailSender
+  exam/       Paper, Mark, PaperService (grid, release), ResultService, PaperStatistics (average, rank)
+  material/   Material, MaterialService, FileStorage (the only class that touches the upload folder)
   health/     HealthController
 src/main/resources/
   application.yml
   db/migration/                 Flyway migrations (V1__auth_tenancy.sql, V2__classes_students.sql, ...)
 src/test/java/.../support/IntegrationTest.java   shared Testcontainers MySQL + helpers
 infra/
-  docker-compose.yml            MySQL + backend (local dev uses only MySQL)
-  nginx.conf                    VPS reverse proxy + static frontend
+  docker-compose.yml            MySQL + backend (local dev uses only MySQL); volumes for data and uploads
+  nginx.conf                    VPS reverse proxy + static frontend (uploads up to 25 MB)
 Dockerfile                      2-stage build (JDK 17 -> JRE 17)
 .github/workflows/ci-cd.yml     test -> image -> deploy
 ```
@@ -215,6 +243,13 @@ More packages arrive milestone by milestone; see [`docs/architecture.md`](docs/a
 
 All settings come from environment variables, listed in `.env.example`. Locally they are read
 from `.env` (git-ignored). On the VPS they are in `/opt/classlink/.env`.
+
+Uploaded materials go to `APP_UPLOAD_DIR` (default `./uploads`). In Docker Compose it is
+`/data/uploads`, the named volume `uploads`, so files survive a new image. Back it up with the database.
+
+> **Updating an existing VPS to `feat/papers-marks`:** `infra/nginx.conf` now allows 25 MB uploads
+> (`client_max_body_size`). Copy it again by hand (step 5 below) and reload nginx; the volume is
+> created by `docker compose up`.
 
 ## Deployment
 
