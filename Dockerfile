@@ -18,6 +18,8 @@ WORKDIR /app
 
 # Run as a non-root user
 RUN groupadd --system app && useradd --system --gid app app
+# Uploaded class materials (a volume in docker-compose.yml); the app user must own it
+RUN mkdir -p /data/uploads && chown app:app /data/uploads
 COPY --from=build /app/target/classlink-backend-*.jar app.jar
 USER app
 

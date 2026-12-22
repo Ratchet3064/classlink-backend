@@ -4,3 +4,4 @@ app:
   base-domain: localhost
   jwt-secret: dGVzdC1vbmx5LWp3dC1zZWNyZXQtZm9yLWNsYXNzbGluay10ZXN0cy0xMjM0NTY3ODkw
   cookie-secure: false
+  upload-dir: target/test-uploads

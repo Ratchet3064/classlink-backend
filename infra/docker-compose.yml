@@ -45,10 +45,14 @@ services:
       APP_BASE_DOMAIN: ${APP_BASE_DOMAIN}
       JWT_SECRET: ${JWT_SECRET}
       APP_COOKIE_SECURE: "true"   # production is always HTTPS
+      APP_UPLOAD_DIR: /data/uploads
       TZ: Asia/Colombo
     ports:
       # nginx on the host proxies /api here; not exposed to the internet
       - "127.0.0.1:8080:8080"
+    volumes:
+      - uploads:/data/uploads   # class materials; kept when the container is replaced
 
 volumes:
   mysql-data:
+  uploads:
