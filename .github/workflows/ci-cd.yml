@@ -1,7 +1,8 @@
 # Backend CI/CD
 #
 #  - Every pull request and push to main: run all tests (Testcontainers uses the runner's Docker).
-#  - Push to main (or "Run workflow"), ONLY when the repository variable DEPLOY_ENABLED is 'true':
+#  - Push to main, or "Run workflow" on any branch (e.g. feat/deploy, to try it on the server before
+#    merging), ONLY when the repository variable DEPLOY_ENABLED is 'true':
 #      image    builds the backend and edge-nginx images and pushes them to GHCR as :<commit>
 #               (at the same time as the tests, to save time)
 #      release  after the tests pass: tags those images :prod. That is the release.
@@ -44,7 +45,7 @@ jobs:
 
   image:
     # Skipped (not failed) until the server is ready: set the repo variable DEPLOY_ENABLED=true
-    if: vars.DEPLOY_ENABLED == 'true' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    if: vars.DEPLOY_ENABLED == 'true' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main'))
     runs-on: ubuntu-latest
     permissions:
       contents: read

@@ -430,10 +430,11 @@ Use a new Anthropic key made only for this server, with a monthly spend limit in
 
 **E. Go live.**
 1. In both repos, set the variable `DEPLOY_ENABLED` = `true`.
-2. In this repo: Actions → Backend CI/CD → Run workflow (main).
+2. In this repo: Actions → Backend CI/CD → Run workflow, branch `main` (or `feat/deploy` to try the branch
+   before merging: "Run workflow" releases from any branch you pick; a push only releases from `main`).
 3. When the `release` job is green, open your GitHub profile → Packages → `classlink-backend` and
    `classlink-nginx` → Package settings → Change visibility → **Public**. (The images contain no secrets.)
-4. Do the same for the frontend repo (Frontend CI/CD → Run workflow) and the `classlink-frontend` package.
+4. Do the same for the frontend repo (Frontend CI/CD → Run workflow, same branch) and the `classlink-frontend` package.
 5. Within about a minute the server deploys (the first start takes about a minute more), and each
    workflow's `live` job turns green. Watch it with `journalctl -u classlink-deploy -f`.
 6. Check:
