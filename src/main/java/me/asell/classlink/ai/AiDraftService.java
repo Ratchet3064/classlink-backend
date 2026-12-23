@@ -115,7 +115,7 @@ public class AiDraftService {
             Student student = studentInCourse(studentId, course);
             requireNoSummary(course, student, month);
             AiDraft draft = aiDraftRepository.save(new AiDraft(AiDraftType.PROGRESS_SUMMARY, course, student, null,
-                    month, "Progress summary, " + MONTH.format(month), input, text, user.id()));
+                    month, "Progress summary, " + MONTH.format(month), input, text, user.id(), LocalDateTime.now(clock)));
             return AiDraftResponse.of(draft);
         });
     }
@@ -210,7 +210,7 @@ public class AiDraftService {
             }
             AiDraft draft = aiDraftRepository.save(new AiDraft(AiDraftType.FEEDBACK, paper.getCourse(),
                     own.getStudent(), paper, null, "Feedback: " + paper.getTitle(), input,
-                    shorten(text, FEEDBACK_MAX), user.id()));
+                    shorten(text, FEEDBACK_MAX), user.id(), LocalDateTime.now(clock)));
             return AiDraftResponse.of(draft);
         });
     }
@@ -271,7 +271,7 @@ public class AiDraftService {
         return transactions.execute(status -> {
             Course course = courseService.findVisible(user, courseId);
             AiDraft draft = aiDraftRepository.save(new AiDraft(AiDraftType.PAPER, course, null, null, null,
-                    topic, input, text, user.id()));
+                    topic, input, text, user.id(), LocalDateTime.now(clock)));
             return AiDraftResponse.of(draft);
         });
     }

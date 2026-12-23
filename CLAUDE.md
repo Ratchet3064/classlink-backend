@@ -106,7 +106,9 @@ Inside a feature package:
   Texts the builder writes in place of the AI are `ai_draft` rows marked with `markAsDemoExample()`
   (shown as "Demo example", not counted by `AiDailyLimit`).
 - **Money:** `BigDecimal` / `DECIMAL(10,2)`. **Dates:** `LocalDate` / `LocalTime`, zone Asia/Colombo.
-  Inject `Clock` for "now" so tests can control time.
+  Inject `Clock` for "now" so tests can control time. A time that code compares with the Clock (e.g.
+  `AiDraft.createdAt` for the daily AI limit) is set from the Clock, never with `@CreationTimestamp`, which
+  uses the JVM's own time zone (UTC on GitHub's runners).
 - **Config:** all secrets via environment variables / `.env`. Add every new variable to `.env.example`.
 - Constructor injection only (no `@Autowired` fields in main code). No Lombok: keep code explicit.
 - **Tests:** plain unit tests for pure logic; anything touching the DB or HTTP extends
@@ -124,7 +126,8 @@ Inside a feature package:
 
 Live at `https://classlink.asell.me` (design: `docs/architecture.md` section 9; server setup: README).
 Push to `main` -> `.github/workflows/ci-cd.yml`: tests, and (only when the repo variable `DEPLOY_ENABLED`
-is `true`) the backend and edge-nginx images to GHCR as `:<commit>`, tagged `:prod` once the tests pass.
+is `true`) the backend and edge-nginx images to GHCR as `:<commit>`, tagged `:prod` once the tests pass
+("Run workflow" on any branch releases that branch the same way, to try it on the server before merging).
 The server's `deploy.sh` (every minute) pulls `:prod`, deploys, health-checks and rolls back by itself;
 the workflow's `live` job waits until `/api/health` reports the new commit.
 - Server files live in `infra/server/` (installed into `/opt/classlink` by `install.sh`); production

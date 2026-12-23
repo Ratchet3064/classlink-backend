@@ -559,7 +559,9 @@ was sent, so tests prove which facts reach the AI. No test or CI run calls Claud
 
 **Daily limit.** `AiDailyLimit` allows `APP_AI_DAILY_LIMIT` (default 100) drafts per institute per day,
 and `APP_AI_DEMO_DAILY_LIMIT` (default 20) in the demo institutes, counted from `ai_draft.created_at`
-(the demo's pre-written examples don't count). It is checked in step 1, before the AI is asked; over
+(the demo's pre-written examples don't count). "Day" means the Sri Lankan date: `created_at` and the start of
+today both come from the app's `Clock` (Asia/Colombo), so the count starts again at midnight in Colombo
+(18:30 UTC), whatever the machine's own time zone is. It is checked in step 1, before the AI is asked; over
 the limit the answer is 429 "Today's AI limit for this institute is reached. Try again tomorrow."
 Failed calls save nothing, so they don't count. `GET /api/ai/status` also returns `usedToday` and
 `dailyLimit`, so the frontend turns the AI buttons off and says why, instead of showing an error.

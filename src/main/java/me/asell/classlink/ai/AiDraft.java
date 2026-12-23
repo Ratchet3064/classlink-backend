@@ -16,7 +16,6 @@ import me.asell.classlink.course.Course;
 import me.asell.classlink.exam.Paper;
 import me.asell.classlink.fee.YearMonthConverter;
 import me.asell.classlink.student.Student;
-import org.hibernate.annotations.CreationTimestamp;
 
 /**
  * A text written by the AI, with exactly the facts it was given (inputSnapshot). This is the only
@@ -66,7 +65,7 @@ public class AiDraft extends TenantScopedEntity {
     @Column(name = "created_by", nullable = false, updatable = false)
     private Long createdBy;
 
-    @CreationTimestamp
+    /** Set from the app's Clock (Asia/Colombo), like every time AiDailyLimit compares it with. */
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;
 
@@ -80,9 +79,12 @@ public class AiDraft extends TenantScopedEntity {
         // for JPA
     }
 
-    /** {@code course}, {@code student}, {@code paper} and {@code month} are null where they don't apply. */
+    /**
+     * {@code course}, {@code student}, {@code paper} and {@code month} are null where they don't apply.
+     * {@code createdAt} is {@code LocalDateTime.now(clock)}: not the JVM's own time, whose zone can differ.
+     */
     public AiDraft(AiDraftType type, Course course, Student student, Paper paper, YearMonth month, String title,
-                   String inputSnapshot, String content, Long createdBy) {
+                   String inputSnapshot, String content, Long createdBy, LocalDateTime createdAt) {
         this.type = type;
         this.course = course;
         this.student = student;
@@ -92,6 +94,7 @@ public class AiDraft extends TenantScopedEntity {
         this.inputSnapshot = inputSnapshot;
         this.content = content;
         this.createdBy = createdBy;
+        this.createdAt = createdAt;
     }
 
     /** Only the demo builder calls this, before saving its pre-written examples. */
