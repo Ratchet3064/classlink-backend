@@ -350,9 +350,9 @@ Inside a feature: `Xxx` (entity), `XxxRepository`, `XxxService` (business rules,
 src/
 ├── main.tsx, App.tsx
 ├── routes/            router.tsx, RequireAuth.tsx, RequireRole.tsx
-├── lib/               api.ts, queryClient.ts, tenant.ts, utils.ts
+├── lib/               api.ts, queryClient.ts, tenant.ts, utils.ts, theme.ts, toast.ts
 ├── components/ui/     shadcn/ui components (generated, then owned by us)
-├── components/layout/ AppShell (top bar + menu filtered by role), nav.ts
+├── components/layout/ AppShell (top bar, grouped sidebar, phone menu), nav.ts, ThemeControls
 ├── features/<name>/   api.ts (TanStack Query hooks), *Page.tsx, components/
 └── types/             API types shared between features
 ```
@@ -362,6 +362,31 @@ src/
 - Every API call goes through `lib/api.ts` (relative `/api/...` URLs, cookies included,
   CSRF header added, errors turned into exceptions). File uploads use `apiUpload` (FormData).
 - Charts use Recharts (from `feat/papers-marks`: the progress chart in `features/results`).
+
+### Frontend look (`feat/ui-polish`)
+
+- **Layout:** the top bar and the sidebar stay put; only `<main>` scrolls. The sidebar groups pages
+  (Teaching, Money, Admin; `nav.ts`) and marks the current page with a black pill. On a phone the same
+  list opens in a sheet. The user's name opens a menu with Theme, Change password and Log out.
+- **Black and white, colour only for status.** All colours are CSS variables (shadcn tokens) in
+  `index.css`. The only colours are the status tokens `--status-good`, `--status-warn`,
+  `--status-bad` (and `-soft` backgrounds), used by badges and overdue amounts; red `destructive`
+  stays for errors. Charts use `--series-1`, which is the text colour. The door screen keeps its own
+  green/amber/red so it can be read from a distance.
+- **Dark mode:** `lib/theme.ts` stores Light, Dark or System in `localStorage` (`classlink-theme`;
+  System means no key) and puts `class="dark"` on `<html>`; `.dark` in `index.css` switches every token.
+  A few lines of script in `index.html` do the same before anything else loads, so a dark page never
+  flashes white. This is the only thing the frontend keeps in `localStorage`, and it is not about auth.
+- **Print is always light:** the dark tokens only apply on screen (`@media screen`), so receipts, paper
+  drafts and student cards print in black on white even from dark mode.
+- **Dot grid:** one utility, `bg-dot-grid`, draws a faint dot pattern (CSS `radial-gradient`, fixed
+  while scrolling) behind the login and sign-up pages and, fainter, behind the app's content area.
+  Everything with content sits on a solid card (`bg-card`), so no dots show behind text, numbers or
+  chart lines; page titles are the exception. No dots in print or on the door screen.
+- **Shared pieces:** `PageHeader`, `StatCard`, `EmptyState`, `PageLoader`/`SectionLoader` (grey
+  skeletons), `TableBox`, `Logo` (the dots "C", in the text colour) and toasts (`toast.success(...)` from
+  `lib/toast.ts`, on Base UI's toast) for "saved" moments. No new libraries: the new shadcn parts
+  (menu, sheet, skeleton) are built on Base UI, which was already installed.
 
 ## 8. Local development
 
