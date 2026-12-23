@@ -5,6 +5,7 @@ import me.asell.classlink.auth.JwtAuthFilter;
 import me.asell.classlink.auth.JwtService;
 import me.asell.classlink.common.ApiErrorWriter;
 import me.asell.classlink.user.UserRepository;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
@@ -24,7 +25,8 @@ import org.springframework.security.web.csrf.CsrfTokenRequestAttributeHandler;
  * Security rules for the API.
  *
  * Order of work on each request:
- *   TenantFilter (which institute?) -> JwtAuthFilter (who is logged in?) -> CSRF check
+ *   TenantFilter (which institute?) -> JwtAuthFilter (who is logged in?)
+ *   -> AdminTokenFilter (only /api/platform/admin/**: the platform owner's token) -> CSRF check
  *   -> URL rules below -> @PreAuthorize on the controller method (which roles?).
  */
 @Configuration
@@ -39,7 +41,8 @@ public class SecurityConfig {
     @Bean
     SecurityFilterChain securityFilterChain(HttpSecurity http, JwtService jwtService,
                                             UserRepository userRepository, AuthCookies authCookies,
-                                            ApiErrorWriter errorWriter) throws Exception {
+                                            ApiErrorWriter errorWriter,
+                                            @Value("${app.admin-token:}") String adminToken) throws Exception {
         // CSRF protection, because the login is a cookie the browser sends automatically.
         // Spring puts a random token in the XSRF-TOKEN cookie (readable by JavaScript); the frontend
         // must copy it into the X-XSRF-TOKEN header. Another website can't read our cookie, so it
@@ -54,7 +57,9 @@ public class SecurityConfig {
                 .logout(AbstractHttpConfigurer::disable) // we have our own POST /api/auth/logout
                 .csrf(csrf -> csrf
                         .csrfTokenRepository(csrfRepository)
-                        .csrfTokenRequestHandler(new CsrfTokenRequestAttributeHandler()))
+                        .csrfTokenRequestHandler(new CsrfTokenRequestAttributeHandler())
+                        // The admin API uses a header token, not a cookie, so a forged request can't use it
+                        .ignoringRequestMatchers("/api/platform/admin/**"))
                 .exceptionHandling(e -> e
                         .authenticationEntryPoint((request, response, ex) ->
                                 errorWriter.write(response, 401, "Please log in"))
@@ -70,6 +75,8 @@ public class SecurityConfig {
                                 "/api/platform/institutes").permitAll()
                         .anyRequest().authenticated())
                 .addFilterBefore(new JwtAuthFilter(jwtService, userRepository, authCookies, errorWriter),
+                        UsernamePasswordAuthenticationFilter.class)
+                .addFilterBefore(new AdminTokenFilter(adminToken, errorWriter),
                         UsernamePasswordAuthenticationFilter.class);
         return http.build();
     }

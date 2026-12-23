@@ -1,14 +1,11 @@
 package me.asell.classlink.demo;
 
-import jakarta.persistence.EntityManager;
 import java.time.Clock;
 import java.time.LocalDateTime;
-import java.util.ArrayList;
 import java.util.List;
 import me.asell.classlink.material.FileStorage;
-import me.asell.classlink.material.Material;
-import me.asell.classlink.material.MaterialRepository;
 import me.asell.classlink.tenant.Institute;
+import me.asell.classlink.tenant.InstituteEraser;
 import me.asell.classlink.tenant.InstituteRepository;
 import me.asell.classlink.tenant.InstituteService;
 import me.asell.classlink.tenant.TenantContext;
@@ -28,34 +25,24 @@ public class DemoDataService {
     public static final String VERTEX_SLUG = "vertex";
     public static final String PRISM_SLUG = "prism";
 
-    /**
-     * Every tenant entity, in an order that never breaks a foreign key (children first).
-     * A new tenant table must be added here, or rebuilding the demo fails on its foreign key.
-     */
-    static final List<String> CLEAR_ORDER = List.of("AiDraft", "Notification", "Mark", "Paper", "Material",
-            "Attendance", "CourseSession", "FeeInvoice", "Payment", "Enrollment", "Student", "CourseSchedule",
-            "Course", "Hall", "AuditLog", "AppUser");
-
     private static final Logger log = LoggerFactory.getLogger(DemoDataService.class);
 
     private final InstituteRepository instituteRepository;
     private final InstituteService instituteService;
-    private final MaterialRepository materialRepository;
+    private final InstituteEraser instituteEraser;
     private final FileStorage fileStorage;
     private final DemoBuilder demoBuilder;
-    private final EntityManager entityManager;
     private final TransactionTemplate transactions;
     private final Clock clock;
 
     public DemoDataService(InstituteRepository instituteRepository, InstituteService instituteService,
-                           MaterialRepository materialRepository, FileStorage fileStorage, DemoBuilder demoBuilder,
-                           EntityManager entityManager, TransactionTemplate transactions, Clock clock) {
+                           InstituteEraser instituteEraser, FileStorage fileStorage, DemoBuilder demoBuilder,
+                           TransactionTemplate transactions, Clock clock) {
         this.instituteRepository = instituteRepository;
         this.instituteService = instituteService;
-        this.materialRepository = materialRepository;
+        this.instituteEraser = instituteEraser;
         this.fileStorage = fileStorage;
         this.demoBuilder = demoBuilder;
-        this.entityManager = entityManager;
         this.transactions = transactions;
         this.clock = clock;
     }
@@ -110,14 +97,7 @@ public class DemoDataService {
     /** Deletes every row of the current demo institute and returns its material files' keys. */
     private List<String> clear(Long instituteId) {
         Institute institute = instituteService.lockCurrent();
-        List<String> keys = new ArrayList<>(materialRepository.findAll().stream().map(Material::getStorageKey).toList());
-        for (String entity : CLEAR_ORDER) {
-            // Hibernate's @TenantId already limits a query to the current institute; the explicit
-            // condition is a second guard, because these deletes would be costly to get wrong.
-            entityManager.createQuery("delete from " + entity + " e where e.instituteId = :institute")
-                    .setParameter("institute", instituteId)
-                    .executeUpdate();
-        }
+        List<String> keys = instituteEraser.deleteAllRows(instituteId);
         institute.resetCounters();
         return keys;
     }

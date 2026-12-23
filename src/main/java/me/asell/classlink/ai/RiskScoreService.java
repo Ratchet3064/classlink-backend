@@ -5,6 +5,7 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Clock;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.YearMonth;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -135,7 +136,7 @@ public class RiskScoreService {
             Student student = studentRepository.findById(studentId)
                     .orElseThrow(() -> new NotFoundException("Student not found"));
             AiDraft draft = aiDraftRepository.save(new AiDraft(AiDraftType.RISK_EXPLANATION, null, student, null,
-                    null, "At-risk explanation", input, text, user.id()));
+                    null, "At-risk explanation", input, text, user.id(), LocalDateTime.now(clock)));
             return new Explanation(draft.getId(), draft.getContent(), draft.getCreatedAt());
         });
     }

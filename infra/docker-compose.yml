@@ -1,10 +1,8 @@
-# ClassLink: MySQL + backend.
+# ClassLink for LOCAL DEVELOPMENT: MySQL (+ optionally a backend image).
+# Production uses infra/docker-compose.prod.yml instead (nginx, frontend, backend, MySQL; see the README).
 #
-# Local dev (from the repo root) - start only MySQL, run the backend from your IDE/mvnw:
+# From the repo root, start only MySQL and run the backend from your IDE/mvnw:
 #   docker compose --env-file .env -f infra/docker-compose.yml up -d mysql
-#
-# VPS (/opt/classlink contains this file and .env) - CI runs:
-#   docker compose pull backend && docker compose up -d
 #
 # All values come from .env (see .env.example). Nothing secret is written here.
 

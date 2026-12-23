@@ -20,8 +20,8 @@ yet many still run on registers, receipt books and Excel sheets:
 **ClassLink** is a multi-tenant web system that tuition institutes sign up for and use to run
 classes, fees, attendance and results in one place.
 
-- Each institute gets its own address: `<slug>.class.asell.me` (e.g. `royal.class.asell.me`).
-- `class.asell.me` is the platform site: landing page and institute sign-up.
+- Each institute gets its own address: `<slug>.classlink.asell.me` (e.g. `royal.classlink.asell.me`).
+- `classlink.asell.me` is the platform site: landing page and institute sign-up.
 - Many institutes share one system, and **each institute's data is kept fully separate**.
 
 > Naming: a tuition "class" is called **Class** everywhere a user can see it. In code and in
@@ -44,7 +44,7 @@ different institutes as separate accounts.
 ## 4. Functional requirements
 
 ### 4.1 Institutes and accounts (`feat/auth-tenancy`)
-- F1. A new institute signs up on `class.asell.me` with a name, a slug (its subdomain) and the
+- F1. A new institute signs up on `classlink.asell.me` with a name, a slug (its subdomain) and the
   owner's details. The slug must be unique, lowercase letters/digits/hyphens, and not reserved
   (`www`, `api`, `admin`, `app`, ...).
 - F2. Users log in on their institute's subdomain with email and password. Students log in
@@ -183,10 +183,15 @@ Decisions for `feat/ai`:
 - **Security (data about children).** HTTPS only; passwords hashed with BCrypt; JWT in an
   httpOnly, Secure cookie; CSRF protection; role checks on every endpoint (`@PreAuthorize`);
   no secrets in git; least data sent to the AI; audit log for sensitive changes.
-- **Hosting.** One VPS. DNS on Cloudflare (DNS only, not proxied): `class.asell.me` and
-  `*.class.asell.me`. Let's Encrypt wildcard certificate via certbot + Cloudflare DNS plugin,
-  auto-renewed.
-- **Continuous deployment.** Pushing to `main` deploys automatically (GitHub Actions).
+- **Hosting.** One small server (AWS EC2 t3.small, 2 GB RAM), everything in Docker Compose, kept
+  cheap (no managed database or load balancer). DNS on Cloudflare (DNS only, not proxied):
+  `classlink.asell.me` and `*.classlink.asell.me`. Let's Encrypt wildcard certificate via certbot +
+  Cloudflare DNS plugin, auto-renewed. Nightly backups of the database and uploaded files.
+- **Continuous deployment.** Pushing to `main` deploys automatically: GitHub Actions publishes images,
+  the server picks them up within a minute, checks the site and rolls back by itself if it isn't
+  healthy. GitHub never logs in to the server.
+- **Abuse.** Public sign-ups are limited per IP address (10 a day by default); the platform owner can
+  list and delete junk institutes on the server.
 - **Usability.** Works on a phone (parents, students) and on a desk PC (office). Door screen works
   with a USB QR scanner (acts as a keyboard) or typing.
 - **Local time zone** Asia/Colombo; currency LKR.
@@ -235,3 +240,4 @@ super-admin console, offline mode.
 | 6 | `feat/ai` | both |
 | 7 | `feat/demo-data` | both |
 | 8 | `feat/ui-polish` | frontend (backend: docs only) |
+| 9 | `feat/deploy` | both: live at `classlink.asell.me` |

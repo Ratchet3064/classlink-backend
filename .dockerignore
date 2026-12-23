@@ -1,10 +1,7 @@
-target/
-.git/
-.github/
-.idea/
-.vscode/
-infra/
-.env
-.env.*
-*.md
-docs/
+# Only what the Docker build needs goes into the build context (an allowlist):
+# no .env, no uploads, no target/, no git history. The images are public.
+*
+!mvnw
+!.mvn
+!pom.xml
+!src

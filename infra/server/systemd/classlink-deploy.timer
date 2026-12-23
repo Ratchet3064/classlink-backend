@@ -1,0 +1,9 @@
+[Unit]
+Description=ClassLink: look for a new release every minute
+
+[Timer]
+OnCalendar=*-*-* *:*:00
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

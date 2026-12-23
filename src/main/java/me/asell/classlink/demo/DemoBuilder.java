@@ -474,7 +474,8 @@ public class DemoBuilder {
             AiDraft draft = new AiDraft(AiDraftType.PROGRESS_SUMMARY, course, s.student(), null, month,
                     "Progress summary, " + month.getMonth().getDisplayName(TextStyle.FULL, Locale.ENGLISH) + " "
                             + month.getYear(),
-                    AiFacts.json(objectMapper, facts), DemoTexts.progressSummary(facts), teacher.getId());
+                    AiFacts.json(objectMapper, facts), DemoTexts.progressSummary(facts), teacher.getId(),
+                    approvedAt);
             approveExample(draft, teacher, approvedAt);
             notificationService.progressSummary(s.student(), course, month);
             written++;
@@ -489,7 +490,8 @@ public class DemoBuilder {
         paperFacts.put("maxMarks", DemoTexts.PAPER_MAX_MARKS);
         paperFacts.put("teacherNotes", null);
         approveExample(new AiDraft(AiDraftType.PAPER, course, null, null, null, DemoTexts.PAPER_TOPIC,
-                AiFacts.json(objectMapper, paperFacts), DemoTexts.PAPER, teacher.getId()), teacher, approvedAt);
+                AiFacts.json(objectMapper, paperFacts), DemoTexts.PAPER, teacher.getId(), approvedAt), teacher,
+                approvedAt);
     }
 
     private void approveExample(AiDraft draft, AppUser teacher, LocalDateTime approvedAt) {

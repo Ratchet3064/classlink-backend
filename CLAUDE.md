@@ -98,14 +98,17 @@ Inside a feature package:
   students and parents see only `APPROVED` drafts. Tests use `support/FakeAiWriter` (`fakeAi` in
   `IntegrationTest`) and never call Claude. The at-risk score is plain code in `RiskRules`.
   `AiDailyLimit.check()` goes in step 1 of every new AI request (429 over the limit).
-- **Demo data** (`demo/`): only `DemoDataService` deletes data, and only from institutes with
-  `demo = true` and a demo slug. A new tenant table must be added to `DemoDataService.CLEAR_ORDER`
+- **Demo data** (`demo/`): `DemoDataService` clears only institutes with `demo = true` and a demo slug.
+  Bulk deletes of tenant data happen only in `tenant/InstituteEraser` (used by the demo rebuild and the
+  platform admin's delete). A new tenant table must be added to `InstituteEraser.CLEAR_ORDER`
   (children first). The builder uses the app's entities and services (sessions from `SessionGenerator`),
   never native SQL. Changes that could lock visitors out call `DemoGuard.requireNotDemo()`.
   Texts the builder writes in place of the AI are `ai_draft` rows marked with `markAsDemoExample()`
   (shown as "Demo example", not counted by `AiDailyLimit`).
 - **Money:** `BigDecimal` / `DECIMAL(10,2)`. **Dates:** `LocalDate` / `LocalTime`, zone Asia/Colombo.
-  Inject `Clock` for "now" so tests can control time.
+  Inject `Clock` for "now" so tests can control time. A time that code compares with the Clock (e.g.
+  `AiDraft.createdAt` for the daily AI limit) is set from the Clock, never with `@CreationTimestamp`, which
+  uses the JVM's own time zone (UTC on GitHub's runners).
 - **Config:** all secrets via environment variables / `.env`. Add every new variable to `.env.example`.
 - Constructor injection only (no `@Autowired` fields in main code). No Lombok: keep code explicit.
 - **Tests:** plain unit tests for pure logic; anything touching the DB or HTTP extends
@@ -121,10 +124,17 @@ Inside a feature package:
 
 ## Deployment
 
-Push to `main` -> `.github/workflows/ci-cd.yml`: tests -> image to `ghcr.io/ratchet3064/classlink-backend`
--> copies `infra/docker-compose.yml` to `/opt/classlink` -> `docker compose pull && up -d` -> checks
-`https://class.asell.me/api/health`. The deploy job only runs when the repo variable
-`DEPLOY_ENABLED` is `true`. `infra/nginx.conf` is installed on the VPS by hand (see README).
+Live at `https://classlink.asell.me` (design: `docs/architecture.md` section 9; server setup: README).
+Push to `main` -> `.github/workflows/ci-cd.yml`: tests, and (only when the repo variable `DEPLOY_ENABLED`
+is `true`) the backend and edge-nginx images to GHCR as `:<commit>`, tagged `:prod` once the tests pass
+("Run workflow" on any branch releases that branch the same way, to try it on the server before merging).
+The server's `deploy.sh` (every minute) pulls `:prod`, deploys, health-checks and rolls back by itself;
+the workflow's `live` job waits until `/api/health` reports the new commit.
+- Server files live in `infra/server/` (installed into `/opt/classlink` by `install.sh`); production
+  compose is `infra/docker-compose.prod.yml`, edge nginx is `infra/nginx/` (an image, released like code).
+- A new environment variable goes into `.env.example`, `infra/server/production.env.example` and the
+  backend service in `infra/docker-compose.prod.yml`.
+- Never edit a merged migration, not even a comment: Flyway checksums would stop the live app starting.
 
 ## Shared rules (both repos)
 
@@ -143,7 +153,8 @@ demo-class-link/                  plain folder, NOT a git repo
 ├── classlink-frontend/           git repo: React + Vite + TS
 ├── classlink-backend/            git repo: Spring Boot 3 + Java 17
 │   ├── docs/                     spec.md, architecture.md (+ ClassLink.pdf, not in git)
-│   └── infra/                    docker-compose.yml, nginx.conf
+│   └── infra/                    docker-compose.prod.yml, nginx/ (edge), server/ (deploy scripts);
+│                                 docker-compose.yml = local MySQL
 └── demo-class-link.code-workspace
 ```
 
@@ -152,12 +163,13 @@ demo-class-link/                  plain folder, NOT a git repo
 - Backend: Spring Boot 3.5, **Java 17**, Maven wrapper, Spring Security (JWT in httpOnly cookie,
   BCrypt), Spring Data JPA (Hibernate 6), Flyway, MySQL 8.
 - Frontend: React + Vite + TypeScript, Tailwind, shadcn/ui, TanStack Query, React Router, Recharts.
-- Hosting: one VPS, nginx on the host, backend + MySQL in Docker Compose, images on GHCR.
+- Hosting: one AWS EC2 t3.small (2 GB RAM). Everything in Docker Compose (nginx, frontend, backend, MySQL),
+  images on GHCR. The server pulls releases itself; GitHub Actions never logs in to it.
 
 ### Domain and URLs
 
-- Platform site (landing + institute sign-up): `https://class.asell.me`
-- Institute: `https://<slug>.class.asell.me`, e.g. `royal.class.asell.me`
+- Platform site (landing + institute sign-up): `https://classlink.asell.me`
+- Institute: `https://<slug>.classlink.asell.me`, e.g. `royal.classlink.asell.me`
 - Dev: platform `http://localhost:5173`, institute `http://royal.localhost:5173`
 - The API is always same-origin under `/api`. No CORS.
 
@@ -203,5 +215,5 @@ demo-class-link/                  plain folder, NOT a git repo
 
 `feat/setup` -> `feat/auth-tenancy` -> `feat/classes-students` -> `feat/fees` ->
 `feat/attendance` -> `feat/notifications` -> `feat/papers-marks` -> `feat/reports` ->
-`feat/ai` -> `feat/demo-data` -> `feat/ui-polish`. All touch both repos (`feat/ui-polish` only the
-backend's docs). Details in `spec.md` section 9.
+`feat/ai` -> `feat/demo-data` -> `feat/ui-polish` -> `feat/deploy`. All touch both repos
+(`feat/ui-polish` only the backend's docs). Details in `spec.md` section 9.

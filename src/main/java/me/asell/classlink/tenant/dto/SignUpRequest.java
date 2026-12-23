@@ -5,7 +5,7 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 
-/** A new institute and its owner account, from the sign-up form on class.asell.me. */
+/** A new institute and its owner account, from the sign-up form on classlink.asell.me. */
 public record SignUpRequest(
         @NotBlank @Size(max = 120) String instituteName,
 

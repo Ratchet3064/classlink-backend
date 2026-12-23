@@ -40,7 +40,11 @@ public class AiDailyLimit {
         this.demoLimit = demoLimit;
     }
 
-    /** The current institute's use of the AI today. */
+    /**
+     * The current institute's use of the AI today. "Today" is the Sri Lankan date from the app's Clock
+     * (Asia/Colombo), and AiDraft.createdAt comes from the same Clock, so the two always agree, even on
+     * a machine whose own time zone is UTC.
+     */
     public Usage usage() {
         boolean demo = instituteRepository.findById(TenantContext.get()).map(Institute::isDemo).orElse(false);
         long used = aiDraftRepository.countByCreatedAtGreaterThanEqualAndDemoExampleFalse(

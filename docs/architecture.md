@@ -5,27 +5,27 @@ How ClassLink is built and why. Requirements are in `spec.md`.
 ## 1. Overview
 
 ```
- Browser  https://royal.class.asell.me
+ Browser  https://royal.classlink.asell.me
     |
-    |  DNS: Cloudflare, DNS only (A class, A *.class -> VPS IP)
+    |  DNS: Cloudflare, DNS only (A classlink, A *.classlink -> 15.134.52.36)
     v
- +-------------------------- VPS ---------------------------------+
- |  nginx (host)                                                   |
- |   - TLS: Let's Encrypt wildcard cert (class.asell.me + *.)      |
- |   - /        -> static files /var/www/classlink (React build)   |
- |   - /api/... -> http://127.0.0.1:8080 (Host header passed on)   |
- |                                                                  |
- |  docker compose (/opt/classlink)                                 |
- |   - backend : Spring Boot 3, Java 17 (image from GHCR)          |
- |   - mysql   : MySQL 8, data on a named volume                   |
- +-----------------------------------------------------------------+
+ +----------- AWS EC2 t3.small, Ubuntu 24.04 (2 GB RAM + 2 GB swap) -----------+
+ |  docker compose (/opt/classlink), all images from GHCR                      |
+ |   - nginx    : ports 80/443, Let's Encrypt wildcard cert                    |
+ |                (classlink.asell.me + *.classlink.asell.me)                   |
+ |                /api/... -> backend (Host header passed on), the rest -> frontend
+ |   - frontend : nginx serving the React build                                 |
+ |   - backend  : Spring Boot 3, Java 17 (also on 127.0.0.1:8080 for admin.sh) |
+ |   - mysql    : MySQL 8.4, data on a named volume                             |
+ |  systemd timers: deploy.sh every minute, backup.sh every night               |
+ +-----------------------------------------------------------------------------+
                          |
                          v  (server-side only, when ANTHROPIC_API_KEY is set)
                    Claude API
 ```
 
 - **Same origin.** The frontend and the API are served from the same host
-  (`royal.class.asell.me` and `royal.class.asell.me/api`), so there is no CORS, and the auth
+  (`royal.classlink.asell.me` and `royal.classlink.asell.me/api`), so there is no CORS, and the auth
   cookie is sent automatically.
 - **Two repos.** `classlink-frontend` (React) and `classlink-backend` (Spring Boot + infra).
   A feature that touches both uses the same `feat/<name>` branch name in both.
@@ -45,8 +45,8 @@ How ClassLink is built and why. Requirements are in `spec.md`.
 | Migrations | Flyway | Schema versioned in git |
 | Tests | JUnit 5, Spring Boot Test, Testcontainers (MySQL) | Real database in tests |
 | AI | Anthropic Java SDK (`com.anthropic:anthropic-java`) | Official SDK |
-| Hosting | One VPS, nginx, Docker Compose | Simple and cheap |
-| CI/CD | GitHub Actions, GHCR | Push to `main` deploys |
+| Hosting | One AWS EC2 t3.small; nginx, frontend, backend and MySQL in Docker Compose | Simple and cheap: no RDS, no load balancer |
+| CI/CD | GitHub Actions builds images to GHCR; the server pulls them | Push to `main` deploys; GitHub never logs in to the server |
 
 ## 3. Multi-tenancy
 
@@ -58,7 +58,7 @@ How ClassLink is built and why. Requirements are in `spec.md`.
 
 1. `/api/health` and `/api/auth/csrf` pass on any host without an institute.
 2. Read the host name (`request.getServerName()`, from the `Host` header nginx passes on),
-   e.g. `royal.class.asell.me`. `HostParser` strips `app.base-domain` (`class.asell.me` in prod,
+   e.g. `royal.classlink.asell.me`. `HostParser` strips `app.base-domain` (`classlink.asell.me` in prod,
    `localhost` in dev) to get the slug: `royal`. Only one level of subdomain is valid.
 3. No slug (the bare base domain) means the **platform site**: only `/api/platform/**`
    (institute sign-up, slug check) is allowed; anything else is 404.
@@ -288,7 +288,7 @@ whole class as absent.
   signature, `FF D8 FF`), not from its name or the browser's claim. Spring refuses bigger uploads
   (413); nginx allows 25 MB so that Spring, not nginx, gives the message.
 - Files are saved as `APP_UPLOAD_DIR/<institute id>/<random UUID>`: the user's file name never
-  becomes a path, and each institute has its own folder. On the VPS the folder is the Docker volume
+  becomes a path, and each institute has its own folder. On the server the folder is the Docker volume
   `uploads`. Only `FileStorage` touches the disk.
 - Download goes through the API (`/api/materials/{id}/file`), never as a static file, so the same
   checks as for the list apply: owner, office, the class's teacher, and students and parents with an
@@ -358,7 +358,7 @@ src/
 ```
 
 - `lib/tenant.ts` works out from `window.location.hostname` whether we are on the platform site
-  (`class.asell.me`) or an institute (`royal.class.asell.me`), using `VITE_BASE_DOMAIN`.
+  (`classlink.asell.me`) or an institute (`royal.classlink.asell.me`), using `VITE_BASE_DOMAIN`.
 - Every API call goes through `lib/api.ts` (relative `/api/...` URLs, cookies included,
   CSRF header added, errors turned into exceptions). File uploads use `apiUpload` (FormData).
 - Charts use Recharts (from `feat/papers-marks`: the progress chart in `features/results`).
@@ -400,42 +400,119 @@ src/
 
 ## 9. Deployment
 
-### 9.1 One-time VPS setup (manual, documented in the backend README)
-1. Install Docker + compose plugin, nginx, certbot + `python3-certbot-dns-cloudflare`.
-2. Cloudflare DNS (DNS only, grey cloud): `A class -> VPS IP`, `A *.class -> VPS IP`.
-3. Certificate:
-   `certbot certonly --dns-cloudflare --dns-cloudflare-credentials /root/.secrets/cloudflare.ini -d class.asell.me -d '*.class.asell.me'`
-   (Cloudflare API token with Zone:DNS:Edit for asell.me). The certbot systemd timer renews it;
-   a deploy hook reloads nginx.
-4. Copy `infra/nginx.conf` to `/etc/nginx/sites-available/classlink`, enable it, reload.
-5. Create `/opt/classlink/.env` (production secrets) and `/var/www/classlink`.
-6. Create a deploy user with an SSH key; its private key goes into GitHub secrets.
+Live: `https://classlink.asell.me` (platform site) and `https://<slug>.classlink.asell.me` (institutes),
+on one AWS EC2 t3.small in Sydney (Ubuntu 24.04, 2 GB RAM, 30 GB disk, Elastic IP 15.134.52.36).
+The server setup steps, in order, are in the backend README ("Deployment").
+
+### 9.1 What runs on the server
+
+`infra/docker-compose.prod.yml` (installed as `/opt/classlink/docker-compose.yml`):
+
+| Service | Image | Memory limit |
+|---|---|---|
+| `nginx` | `ghcr.io/ratchet3064/classlink-nginx` (built from `infra/nginx/`): TLS, routing, per-IP limits | 64 MB |
+| `frontend` | `ghcr.io/ratchet3064/classlink-frontend`: nginx serving the React build | 32 MB |
+| `backend` | `ghcr.io/ratchet3064/classlink-backend` | 900 MB |
+| `mysql` | `mysql:8.4` | 640 MB |
+
+- **Edge nginx** (`infra/nginx/default.conf`): `classlink.asell.me` and `*.classlink.asell.me` only.
+  - HTTP redirects to HTTPS. Any other host name gets no answer, and on HTTPS the handshake is refused.
+  - `/api/` goes to the backend with the `Host` header (the tenant) and the visitor's IP in
+    `X-Forwarded-For`. It sets that header rather than appending to it, so a visitor can't fake their IP.
+  - Everything else goes to the frontend.
+  - The containers are looked up through Docker's DNS on each request, so a replaced container is found at once.
+  - `/api/platform/admin` always answers 404 from outside.
+  - Per-IP limits: login 60 a minute (burst 30), sign-up 10 a minute, slug check 60 a minute. They are
+    generous because many users share one IP (mobile carriers, one Wi-Fi in a hall).
+- **Certificate:** a Let's Encrypt wildcard certificate for `classlink.asell.me` and
+  `*.classlink.asell.me`.
+  - certbot runs on the host (snap) with the Cloudflare DNS plugin, so this is the DNS-01 challenge and
+    needs no open port.
+  - The Cloudflare token can only edit DNS of `asell.me`. It is in `/root/.secrets/cloudflare.ini`
+    (root only).
+  - certbot's timer renews the certificate. A renewal hook (`infra/server/certbot-reload-nginx.sh`)
+    reloads nginx.
+  - nginx mounts the whole `/etc/letsencrypt` read-only, because `live/` holds links into `archive/`.
+- **Memory for 2 GB RAM:**
+  - JVM: `-Xms256m -Xmx512m`, metaspace 192 MB, Serial GC; Hikari pool 5; Tomcat 50 threads.
+  - MySQL: `innodb_buffer_pool_size=192M`, `performance_schema=OFF` (saves about 200 MB), 30 connections.
+  - The OS: a 2 GB swap file with `vm.swappiness=10` (`infra/server/prepare.sh`).
+  - Measured with the demo data loaded: backend about 430 MB, MySQL about 220 MB, the two nginx
+    containers about 20 MB.
+- **Logs** use Docker's `local` driver: 10 MB × 3 files per container.
 
 > Why not Cloudflare's SSL: Cloudflare's free Universal SSL covers only one level of subdomain
-> (`*.asell.me`), not `*.class.asell.me`. So the records are DNS-only and the VPS terminates TLS.
+> (`*.asell.me`), not `*.classlink.asell.me`. So the records are DNS-only and nginx terminates TLS.
 
-### 9.2 Continuous deployment
+### 9.2 Continuous deployment ("pull" deploys)
 
-Backend (`classlink-backend/.github/workflows/ci-cd.yml`):
-1. On pull request and push: `./mvnw verify` (unit + Testcontainers tests).
-2. On push to `main`: build the Docker image and push to
-   `ghcr.io/ratchet3064/classlink-backend:<sha>` and `:latest`.
-3. Copy `infra/docker-compose.yml` to `/opt/classlink`, then over SSH:
-   `docker compose pull backend && docker compose up -d`.
-   Flyway migrates the database on startup.
+GitHub Actions never logs in to the server: SSH (port 22) is open only to the owner's home IP, and
+GitHub holds no SSH key, AWS key or server address.
 
-Frontend (`classlink-frontend/.github/workflows/ci-cd.yml`):
-1. On pull request and push: `npm ci`, `npm run lint`, `npm run build`.
-2. On push to `main`: `rsync --delete dist/` to `/var/www/classlink` over SSH.
+1. **GitHub Actions** builds images and publishes them to GHCR. This happens only when the repository
+   variable `DEPLOY_ENABLED` is `true`, and only on a push to `main` or "Run workflow". Otherwise those
+   jobs are skipped, while tests and builds always run.
+   - Backend: the backend and edge-nginx images are built while the tests run, pushed as `:<commit>`,
+     and tagged `:prod` once the tests pass.
+   - Frontend: lint and build, then `dist/version.txt` (the commit) and the image, `:<commit>` and `:prod`.
+   - Each image carries the label `org.opencontainers.image.revision=<commit>`.
+   - The backend reports its commit in `/api/health` (`version`, from `APP_VERSION`).
+2. **The server** (`classlink-deploy.timer`, every minute) runs `infra/server/deploy.sh`:
+   1. Pull the three `:prod` images and read their commits. Nothing new means nothing to do.
+   2. If the backend changes, back up the database first (`pre-deploy-<commit>.sql.gz`), because Flyway
+      migrations only go forward.
+   3. Write the commits to `versions.env` (the previous file is kept as `versions.env.prev`) and run
+      `docker compose up -d`. Only the changed containers are replaced.
+   4. Health check through nginx and TLS on the server itself, for up to 5 minutes: `/api/health`
+      must report the new backend commit, and `/version.txt` the new frontend commit.
+   5. If it isn't healthy, roll back: the failed commits are written to `failed-releases` (never tried
+      again), `versions.env.prev` is restored, and the old containers start again. The run exits as
+      failed, which shows in `systemctl status classlink-deploy` and `journalctl -u classlink-deploy`.
+3. **GitHub Actions** (the `live` job) waits up to 10 minutes until the public site reports the new
+   commit. It prints the time from the push. If the site doesn't switch, the job fails with an error
+   that says the server rolled back or didn't pick the release up.
 
-GitHub secrets (both repos): `VPS_HOST`, `VPS_USER`, `VPS_SSH_KEY`.
-GitHub variable (both repos): `DEPLOY_ENABLED`. Deploy jobs run only when it is `true`, so they
-are skipped (not failed) until the VPS is ready. Test and build jobs always run.
+Updating the server's own files (compose file, scripts, timers) is a manual step:
+`git pull && sudo infra/server/install.sh` in the server's clone of this repo. A change to the
+edge-nginx config is released like code (it is an image).
+
+### 9.3 Backups and restore
+
+- `classlink-backup.timer`, every night at 02:30 Asia/Colombo (before the 03:00 demo rebuild), runs
+  `backup.sh`:
+  - `db-<date>.sql.gz`: `mysqldump --single-transaction`, run inside the mysql container, so the password
+    never appears on a command line.
+  - `uploads-<date>.tar.gz`: the `uploads` volume.
+  - Both are kept for 14 days in `/opt/classlink/backups` (root only). The 5 newest pre-deploy dumps are kept too.
+- **Off-server copy:** an `scp` to the owner's laptop now and then (backend README). Nothing is copied
+  to paid storage.
+- **Restore:** `restore.sh <db file> [<uploads file>]`. After typing the domain to confirm, it stops the
+  backend, recreates the database from the dump, replaces the uploads, starts the backend and waits
+  for health.
+
+### 9.4 Platform admin (junk institutes)
+
+- **Command:** `sudo /opt/classlink/admin.sh list | delete <slug>`, on the server only.
+- **How it reaches the backend:** it calls `/api/platform/admin/institutes` on `127.0.0.1:8080`.
+  The `X-Admin-Token` header carries `APP_ADMIN_TOKEN` from `.env`, passed to curl on stdin so it
+  never shows in the process list.
+- **Backend side:**
+  - `AdminTokenFilter` compares the token in constant time and grants the request `ROLE_PLATFORM_ADMIN`.
+  - With no token configured, the admin API doesn't exist (404).
+  - nginx hides it from the internet.
+- **Delete:**
+  - `PlatformAdminService.delete` needs the slug typed twice.
+  - It refuses demo institutes.
+  - It removes every row with `InstituteEraser` (the same code as the demo rebuild) in one
+    transaction, and the files after commit.
+- **Sign-up limit:** public sign-ups are limited per IP (`SignUpRateLimit`: `APP_SIGNUP_LIMIT_PER_DAY`,
+  default 10 in 24 hours, in memory) on top of nginx's per-minute limit.
 
 ## 10. Configuration and secrets
 
 - Never committed. Each repo has `.env.example` listing every variable; real values live in
-  `.env` (git-ignored) locally and `/opt/classlink/.env` on the VPS.
+  `.env` (git-ignored) locally and `/opt/classlink/.env` on the server (root only, made from
+  `infra/server/production.env.example`).
 - Backend reads `.env` via `spring.config.import=optional:file:.env[.properties]`; Docker
   Compose reads the same keys.
 - Backend variables: `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`, `MYSQL_ROOT_PASSWORD`,
@@ -444,7 +521,11 @@ are skipped (not failed) until the VPS is ready. Test and build jobs always run.
   `APP_AI_FAKE` (`true` = fixed sample texts instead of the AI, for local demos; never in production),
   `APP_AI_MODEL` (default `claude-sonnet-5-5`), `APP_AI_DAILY_LIMIT` (AI drafts per institute per day,
   default 100), `APP_AI_DEMO_DAILY_LIMIT` (the same for the demo institutes, default 20),
-  `APP_DEMO_DATA` (`true` = the public demo institutes, section 12).
+  `APP_DEMO_DATA` (`true` = the public demo institutes, section 12; `true` on the live site),
+  `APP_ADMIN_TOKEN` (the platform admin API, section 9.4; empty = off),
+  `APP_SIGNUP_LIMIT_PER_DAY` (new institutes per IP in 24 hours, default 10), `APP_VERSION` (the git commit,
+  set in the image by CI; `dev` locally).
+- Server-only: `REGISTRY` (default `ghcr.io/ratchet3064`); `versions.env` is written by `deploy.sh`.
 - Frontend variables: `VITE_BASE_DOMAIN` (public, baked into the build, not a secret).
 
 ## 11. AI design
@@ -478,7 +559,9 @@ was sent, so tests prove which facts reach the AI. No test or CI run calls Claud
 
 **Daily limit.** `AiDailyLimit` allows `APP_AI_DAILY_LIMIT` (default 100) drafts per institute per day,
 and `APP_AI_DEMO_DAILY_LIMIT` (default 20) in the demo institutes, counted from `ai_draft.created_at`
-(the demo's pre-written examples don't count). It is checked in step 1, before the AI is asked; over
+(the demo's pre-written examples don't count). "Day" means the Sri Lankan date: `created_at` and the start of
+today both come from the app's `Clock` (Asia/Colombo), so the count starts again at midnight in Colombo
+(18:30 UTC), whatever the machine's own time zone is. It is checked in step 1, before the AI is asked; over
 the limit the answer is 429 "Today's AI limit for this institute is reached. Try again tomorrow."
 Failed calls save nothing, so they don't count. `GET /api/ai/status` also returns `usedToday` and
 `dailyLimit`, so the frontend turns the AI buttons off and says why, instead of showing an error.
@@ -532,10 +615,11 @@ institutes can't see each other. Both are fictional. Their logins are on their l
 - `DemoScheduler`: builds a missing demo institute when the app starts, and rebuilds both every night at
   03:00 (after the fee and session jobs), so visitors' changes are gone each morning.
 - `DemoDataService.rebuild`: in **one transaction** (a failed build keeps the old data), as that tenant:
-  JPQL bulk deletes of every tenant table in foreign-key order (`CLEAR_ORDER`; a new tenant table must be
-  added there), each also with `where e.instituteId = :institute` as a second guard; then `DemoBuilder`.
-  Material files are deleted after the commit. This is the one place `audit_log` rows are deleted, and
-  only for demo institutes.
+  `InstituteEraser` does JPQL bulk deletes of every tenant table in foreign-key order (`CLEAR_ORDER`; a new
+  tenant table must be added there, and `InstituteEraserTest` fails if one is missing), each also with
+  `where e.instituteId = :institute` as a second guard; then `DemoBuilder`. Material files are deleted
+  after the commit. `audit_log` rows are only ever deleted here and when the platform admin deletes a
+  junk institute (section 9.4).
 - `DemoBuilder` turns a `DemoPlan` (plain data in `DemoPlans`) into rows with the app's own entities and
   services, with dates relative to today and a fixed random seed (same people every night):
   - sessions only from `SessionGenerator`, run "as of" every 4 weeks of the history and then today

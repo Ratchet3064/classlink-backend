@@ -4,4 +4,5 @@ app:
   base-domain: localhost
   jwt-secret: dGVzdC1vbmx5LWp3dC1zZWNyZXQtZm9yLWNsYXNzbGluay10ZXN0cy0xMjM0NTY3ODkw
   cookie-secure: false
+  admin-token: test-admin-token   # fixed TEST value for the platform admin API
   upload-dir: target/test-uploads

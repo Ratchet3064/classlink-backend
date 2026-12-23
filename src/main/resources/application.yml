@@ -39,7 +39,9 @@ server:
   forward-headers-strategy: native
 
 app:
-  # Stripped from the host name to find the institute slug: royal.class.asell.me -> royal
+  # Git commit of this build, shown by /api/health. Set in the Docker image by CI; "dev" when run locally.
+  version: ${APP_VERSION:dev}
+  # Stripped from the host name to find the institute slug: royal.classlink.asell.me -> royal
   base-domain: ${APP_BASE_DOMAIN:localhost}
   # Signs login tokens. Required: the app will not start without it (see JwtService).
   jwt-secret: ${JWT_SECRET:}
@@ -58,6 +60,10 @@ app:
     # (keeps visitors from running up the bill).
     daily-limit: ${APP_AI_DAILY_LIMIT:100}
     demo-daily-limit: ${APP_AI_DEMO_DAILY_LIMIT:20}
+  # Secret for the platform owner's admin API (infra/server/admin.sh). Empty = the admin API is off (404).
+  admin-token: ${APP_ADMIN_TOKEN:}
+  # New institutes allowed per IP address in 24 hours (public sign-up). Generous: many users share one IP.
+  signup-limit-per-day: ${APP_SIGNUP_LIMIT_PER_DAY:10}
   demo:
     # true = create the demo institutes (vertex, prism) if missing and rebuild them every night at 03:00.
     enabled: ${APP_DEMO_DATA:false}

@@ -1,32 +1,40 @@
 # Backend CI/CD
-#  - Every pull request and push: run all tests (Testcontainers uses the runner's Docker).
-#  - Push to main: build the Docker image, push it to GHCR, deploy it to the VPS.
-#    Only when the repository variable DEPLOY_ENABLED is 'true'; otherwise deploy is skipped.
 #
-# Repository secrets needed: VPS_HOST, VPS_USER, VPS_SSH_KEY
-# Repository variable: DEPLOY_ENABLED
+#  - Every pull request and push to main: run all tests (Testcontainers uses the runner's Docker).
+#  - Push to main (and, until it is merged, to feat/deploy, to try it on the server first) or
+#    "Run workflow", ONLY when the repository variable DEPLOY_ENABLED is 'true':
+#      image    builds the backend and edge-nginx images and pushes them to GHCR as :<commit>
+#               (at the same time as the tests, to save time)
+#      release  after the tests pass: tags those images :prod. That is the release.
+#      live     waits until https://classlink.asell.me runs this commit.
+#    GitHub never logs in to the server: the server checks GHCR every minute and deploys a new :prod
+#    itself, with a health check and automatic rollback (infra/server/deploy.sh).
+#
+# Secrets: none (pushing to GHCR uses the built-in GITHUB_TOKEN). Variable: DEPLOY_ENABLED.
 
 name: Backend CI/CD
 
 on:
   push:
-    branches: [main]
+    branches: [main, feat/deploy]   # TEMPORARY: remove feat/deploy when it is merged
   pull_request:
+  workflow_dispatch:   # "Run workflow" button, e.g. for the first release
 
 concurrency:
   group: backend-${{ github.ref }}
   cancel-in-progress: true
 
 env:
-  IMAGE: ghcr.io/ratchet3064/classlink-backend
+  REGISTRY: ghcr.io/ratchet3064
+  SITE: https://classlink.asell.me
 
 jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: "17"
@@ -35,61 +43,91 @@ jobs:
       - name: Build and test
         run: ./mvnw -B verify
 
-  deploy:
-    needs: test
-    # Skipped (not failed) until the VPS is ready: set the repo variable DEPLOY_ENABLED=true
-    if: vars.DEPLOY_ENABLED == 'true' && github.event_name == 'push' && github.ref == 'refs/heads/main'
+  image:
+    # Skipped (not failed) until the server is ready: set the repo variable DEPLOY_ENABLED=true
+    if: vars.DEPLOY_ENABLED == 'true' && (github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/feat/deploy')))
     runs-on: ubuntu-latest
     permissions:
       contents: read
       packages: write   # push to GHCR
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
+
+      - uses: docker/setup-buildx-action@v4
 
       - name: Log in to GHCR
-        uses: docker/login-action@v3
+        uses: docker/login-action@v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Build and push image
-        uses: docker/build-push-action@v6
+      # The revision label is how the server knows which commit an image is
+      - name: Backend image
+        uses: docker/build-push-action@v7
         with:
           context: .
           push: true
-          tags: |
-            ${{ env.IMAGE }}:${{ github.sha }}
-            ${{ env.IMAGE }}:latest
+          build-args: APP_VERSION=${{ github.sha }}
+          labels: |
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+          tags: ${{ env.REGISTRY }}/classlink-backend:${{ github.sha }}
+          cache-from: type=gha,scope=backend
+          cache-to: type=gha,mode=max,scope=backend
 
-      - name: Set up SSH
-        uses: webfactory/ssh-agent@v0.9.1
+      - name: Edge nginx image
+        uses: docker/build-push-action@v7
         with:
-          ssh-private-key: ${{ secrets.VPS_SSH_KEY }}
+          context: infra/nginx
+          push: true
+          labels: |
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+          tags: ${{ env.REGISTRY }}/classlink-nginx:${{ github.sha }}
+          cache-from: type=gha,scope=nginx
+          cache-to: type=gha,mode=max,scope=nginx
 
-      - name: Trust the VPS host key
-        run: ssh-keyscan -H "${{ secrets.VPS_HOST }}" >> ~/.ssh/known_hosts
+  release:
+    needs: [test, image]
+    runs-on: ubuntu-latest
+    permissions:
+      packages: write
+    steps:
+      - uses: docker/setup-buildx-action@v4
 
-      - name: Copy docker-compose.yml to the VPS
-        run: scp infra/docker-compose.yml "${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}:/opt/classlink/docker-compose.yml"
+      - name: Log in to GHCR
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Pull and restart
-        env:
-          GHCR_USER: ${{ github.actor }}
-          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          SHA: ${{ github.sha }}
+      # Points :prod at the tested images (no rebuild). The server picks it up within a minute.
+      - name: Tag the release :prod
         run: |
-          ssh "${{ secrets.VPS_USER }}@${{ secrets.VPS_HOST }}" \
-            "cd /opt/classlink \
-             && echo '$GHCR_TOKEN' | docker login ghcr.io -u '$GHCR_USER' --password-stdin \
-             && IMAGE_TAG='$SHA' docker compose pull backend \
-             && IMAGE_TAG='$SHA' docker compose up -d \
-             && docker image prune -f"
-
-      - name: Check the live health endpoint
-        run: |
-          for i in $(seq 1 20); do
-            if curl -fsS https://class.asell.me/api/health; then exit 0; fi
-            sleep 6
+          for name in classlink-backend classlink-nginx; do
+            docker buildx imagetools create --tag "$REGISTRY/$name:prod" "$REGISTRY/$name:${{ github.sha }}"
           done
-          echo "Backend did not become healthy in time" && exit 1
+
+  live:
+    needs: release
+    runs-on: ubuntu-latest
+    steps:
+      - name: Wait until the live site runs this commit
+        env:
+          WANT: ${{ github.sha }}
+          PUSHED_AT: ${{ github.event_name == 'push' && github.event.repository.pushed_at || '' }}   # Unix time of the push
+        run: |
+          live=""
+          for _ in $(seq 1 60); do   # 60 x 10 s = 10 minutes
+            live="$(curl -fsS --max-time 10 "$SITE/api/health" | sed -n 's/.*"version":"\([^"]*\)".*/\1/p' || true)"
+            if [ "$live" = "$WANT" ]; then
+              echo "Live: $SITE runs backend ${WANT:0:7}"
+              if [ -n "$PUSHED_AT" ]; then echo "Time from git push to live: $(( $(date +%s) - PUSHED_AT )) s"; fi
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "::error::The live site still runs ${live:-an unknown version}, not ${WANT:0:7}. The server rolled back or did not pick up the release. On the server: journalctl -u classlink-deploy -n 100"
+          exit 1

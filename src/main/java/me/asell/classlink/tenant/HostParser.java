@@ -3,11 +3,11 @@ package me.asell.classlink.tenant;
 import java.util.Locale;
 
 /**
- * Works out what a host name points to. Examples with base domain "class.asell.me":
- *   class.asell.me        -> PLATFORM            (landing page + institute sign-up)
- *   royal.class.asell.me  -> INSTITUTE "royal"
- *   a.b.class.asell.me    -> UNKNOWN             (only one level of subdomain)
- *   example.com           -> UNKNOWN
+ * Works out what a host name points to. Examples with base domain "classlink.asell.me":
+ *   classlink.asell.me        -> PLATFORM            (landing page + institute sign-up)
+ *   royal.classlink.asell.me  -> INSTITUTE "royal"
+ *   a.b.classlink.asell.me    -> UNKNOWN             (only one level of subdomain)
+ *   example.com               -> UNKNOWN
  * In dev the base domain is "localhost", so royal.localhost -> INSTITUTE "royal".
  */
 public final class HostParser {

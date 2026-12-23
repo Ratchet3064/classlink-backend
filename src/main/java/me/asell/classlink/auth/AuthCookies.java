@@ -14,7 +14,7 @@ import org.springframework.web.util.WebUtils;
  *  - Secure:   only sent over HTTPS (switched off in local dev over http).
  *  - SameSite=Lax: not sent with cross-site POSTs (helps against CSRF).
  *  - No Domain attribute: the browser only sends it back to the exact host that set it,
- *    so royal.class.asell.me's cookie never goes to nalanda.class.asell.me.
+ *    so royal.classlink.asell.me's cookie never goes to nalanda.classlink.asell.me.
  */
 @Component
 public class AuthCookies {

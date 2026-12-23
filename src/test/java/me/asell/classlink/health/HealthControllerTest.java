@@ -16,7 +16,7 @@ import org.springframework.http.ResponseEntity;
 class HealthControllerTest {
 
     private final DataSource dataSource = mock(DataSource.class);
-    private final HealthController controller = new HealthController(dataSource);
+    private final HealthController controller = new HealthController(dataSource, "abc1234");
 
     @Test
     void returnsUpWhenDatabaseIsReachable() throws Exception {
@@ -28,6 +28,7 @@ class HealthControllerTest {
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThat(response.getBody().database()).isEqualTo("UP");
+        assertThat(response.getBody().version()).isEqualTo("abc1234");
     }
 
     @Test
