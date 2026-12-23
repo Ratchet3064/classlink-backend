@@ -380,7 +380,7 @@ sudo chmod a+r /etc/apt/keyrings/docker.asc
 echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu $(. /etc/os-release && echo "$VERSION_CODENAME") stable" | sudo tee /etc/apt/sources.list.d/docker.list
 sudo apt-get update && sudo apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
 sudo usermod -aG docker ubuntu        # log out and back in once after this
-# The code (public repo, read-only clone; add -b feat/deploy to try the branch before it is merged)
+# The code (public repo, read-only clone)
 git clone https://github.com/Ratchet3064/classlink-backend.git ~/classlink-backend
 sudo ~/classlink-backend/infra/server/prepare.sh   # 2 GB swap, swappiness 10
 sudo ~/classlink-backend/infra/server/install.sh   # /opt/classlink, scripts, timers
@@ -430,8 +430,8 @@ Use a new Anthropic key made only for this server, with a monthly spend limit in
 
 **E. Go live.**
 1. In both repos, set the variable `DEPLOY_ENABLED` = `true`.
-2. In this repo: Actions → Backend CI/CD → Run workflow, branch `main` (or `feat/deploy` to try the branch
-   before merging: "Run workflow" releases from any branch you pick; a push only releases from `main`).
+2. In this repo: Actions → Backend CI/CD → Run workflow, branch `main` ("Run workflow" can also
+   release another branch, to try it on the server before merging; a push only releases from `main`).
 3. When the `release` job is green, open your GitHub profile → Packages → `classlink-backend` and
    `classlink-nginx` → Package settings → Change visibility → **Public**. (The images contain no secrets.)
 4. Do the same for the frontend repo (Frontend CI/CD → Run workflow, same branch) and the `classlink-frontend` package.
