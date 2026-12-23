@@ -39,6 +39,8 @@ server:
   forward-headers-strategy: native
 
 app:
+  # Git commit of this build, shown by /api/health. Set in the Docker image by CI; "dev" when run locally.
+  version: ${APP_VERSION:dev}
   # Stripped from the host name to find the institute slug: royal.classlink.asell.me -> royal
   base-domain: ${APP_BASE_DOMAIN:localhost}
   # Signs login tokens. Required: the app will not start without it (see JwtService).

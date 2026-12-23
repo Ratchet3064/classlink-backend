@@ -23,5 +23,9 @@ RUN mkdir -p /data/uploads && chown app:app /data/uploads
 COPY --from=build /app/target/classlink-backend-*.jar app.jar
 USER app
 
+# Git commit of this build, passed in by CI (--build-arg APP_VERSION=<sha>); /api/health shows it
+ARG APP_VERSION=dev
+ENV APP_VERSION=${APP_VERSION}
+
 EXPOSE 8080
 ENTRYPOINT ["java", "-XX:MaxRAMPercentage=75", "-Duser.timezone=Asia/Colombo", "-jar", "/app/app.jar"]
