@@ -121,7 +121,7 @@ fi
 
 [ -f "$VERSIONS" ] && cp "$VERSIONS" "$VERSIONS.prev"
 printf 'BACKEND_TAG=%s\nFRONTEND_TAG=%s\nNGINX_TAG=%s\n' "${NEW[backend]}" "${NEW[frontend]}" "${NEW[nginx]}" > "$VERSIONS"
-compose up -d --remove-orphans
+compose up -d --remove-orphans --quiet-pull
 
 if site_healthy "${NEW[backend]}" "${NEW[frontend]}" 300; then
     log "Deployed in $((SECONDS - started)) s: https://$DOMAIN runs backend ${NEW[backend]:0:7}, frontend ${NEW[frontend]:0:7}, nginx ${NEW[nginx]:0:7}"
@@ -140,7 +140,7 @@ if [ ! -f "$VERSIONS.prev" ]; then
     exit 1
 fi
 cp "$VERSIONS.prev" "$VERSIONS"
-compose up -d --remove-orphans
+compose up -d --remove-orphans --quiet-pull
 if site_healthy "$(running backend)" "$(running frontend)" 300; then
     log "ROLLED BACK to backend $(running backend | cut -c1-7), frontend $(running frontend | cut -c1-7), nginx $(running nginx | cut -c1-7). The failed release won't be tried again."
 else
