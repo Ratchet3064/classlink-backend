@@ -1,5 +1,6 @@
 package me.asell.classlink.tenant;
 
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import me.asell.classlink.tenant.dto.InstitutePublic;
 import me.asell.classlink.tenant.dto.SignUpRequest;
@@ -20,16 +21,23 @@ import org.springframework.web.bind.annotation.RestController;
 public class PlatformController {
 
     private final InstituteService instituteService;
+    private final SignUpRateLimit signUpRateLimit;
 
-    public PlatformController(InstituteService instituteService) {
+    public PlatformController(InstituteService instituteService, SignUpRateLimit signUpRateLimit) {
         this.instituteService = instituteService;
+        this.signUpRateLimit = signUpRateLimit;
     }
 
     @PostMapping("/institutes")
     @ResponseStatus(HttpStatus.CREATED)
     @PreAuthorize("permitAll()")
-    public InstitutePublic signUp(@Valid @RequestBody SignUpRequest request) {
-        return InstitutePublic.of(instituteService.signUp(request));
+    public InstitutePublic signUp(@Valid @RequestBody SignUpRequest request, HttpServletRequest http) {
+        // The visitor's IP: nginx passes it in X-Forwarded-For, and Spring (forward-headers-strategy) puts it here
+        String ip = http.getRemoteAddr();
+        signUpRateLimit.check(ip);
+        InstitutePublic institute = InstitutePublic.of(instituteService.signUp(request));
+        signUpRateLimit.record(ip);
+        return institute;
     }
 
     @GetMapping("/slug-available")

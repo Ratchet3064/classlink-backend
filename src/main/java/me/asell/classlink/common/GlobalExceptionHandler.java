@@ -50,6 +50,12 @@ public class GlobalExceptionHandler {
         return error(HttpStatus.TOO_MANY_REQUESTS, e.getMessage());
     }
 
+    /** Too many requests of one kind from one place (e.g. institute sign-ups per IP). */
+    @ExceptionHandler(TooManyRequestsException.class)
+    ResponseEntity<ApiError> tooMany(TooManyRequestsException e) {
+        return error(HttpStatus.TOO_MANY_REQUESTS, e.getMessage());
+    }
+
     /** A unique constraint in the database stopped a duplicate (e.g. two sign-ups racing for one slug). */
     @ExceptionHandler(DataIntegrityViolationException.class)
     ResponseEntity<ApiError> duplicate(DataIntegrityViolationException e) {
