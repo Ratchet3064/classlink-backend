@@ -9,8 +9,9 @@
 #   3. Check the site through nginx and HTTPS. Not healthy within 5 minutes? Go back to the previous
 #      versions, and remember the failed commit so it isn't tried again.
 #
-# Usage:  sudo /opt/classlink/deploy.sh           what the timer runs
-#         sudo /opt/classlink/deploy.sh --check   before going live: is everything in place?
+# Usage:  sudo /opt/classlink/deploy.sh                    what the timer runs
+#         sudo /opt/classlink/deploy.sh --check            before going live: is everything in place?
+#         sudo /opt/classlink/deploy.sh --apply-settings   after editing .env: restart what uses it
 # Logs:   journalctl -u classlink-deploy
 
 set -euo pipefail
@@ -76,6 +77,15 @@ exec 9> "$DIR/.deploy.lock"
 flock -n 9 || exit 0
 
 [ -f "$ENV_FILE" ] || { log "No .env yet: nothing to deploy"; exit 0; }
+
+# After a change to .env: docker compose recreates the containers whose settings changed
+if [ "${1:-}" = "--apply-settings" ]; then
+    [ -f "$VERSIONS" ] || { log "Nothing is deployed yet"; exit 1; }
+    compose up -d --quiet-pull
+    if site_healthy "" "" 300; then log "Settings applied, https://$DOMAIN is up"; exit 0; fi
+    log "The site did not become healthy: sudo docker logs classlink-backend-1"
+    exit 1
+fi
 [ -f /etc/letsencrypt/live/classlink/fullchain.pem ] || { log "No certificate yet: nothing to deploy"; exit 0; }
 
 # The commit a service runs now (from versions.env), e.g. running backend

@@ -8,9 +8,9 @@
 #   backup.sh --pre-deploy <commit>                   by deploy.sh before a new backend starts:
 #       pre-deploy-<commit>.sql.gz   database only. The last 5 are kept.
 #
-# These stay on this server's disk. Copy them to your laptop now and then (see the README):
-#   scp -r ubuntu@15.134.52.36:/opt/classlink/backups ./classlink-backups
-# (backups/ is readable by root only; the README shows how.)
+# These stay on this server's disk. Copy them to your laptop now and then (backups/ is root-only, so
+# this runs tar with sudo on the server and saves one file on the laptop; see the README):
+#   ssh ubuntu@15.134.52.36 'sudo tar czf - -C /opt/classlink backups' > classlink-backups-$(date +%F).tar.gz
 
 set -euo pipefail
 source "$(dirname "$0")/common.sh"
