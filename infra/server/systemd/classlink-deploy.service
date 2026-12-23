@@ -1,0 +1,8 @@
+[Unit]
+Description=ClassLink: deploy a new release if GitHub Actions published one
+After=docker.service network-online.target
+Requires=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/classlink/deploy.sh

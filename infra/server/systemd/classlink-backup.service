@@ -1,0 +1,8 @@
+[Unit]
+Description=ClassLink: back up the database and uploaded files
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/classlink/backup.sh
