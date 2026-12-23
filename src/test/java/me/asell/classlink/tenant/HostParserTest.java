@@ -24,7 +24,7 @@ class HostParserTest {
 
     @Test
     void hostIsCaseInsensitive() {
-        assertThat(HostParser.parse("Royal.CLASS.asell.me", PROD)).isEqualTo(new Host(Kind.INSTITUTE, "royal"));
+        assertThat(HostParser.parse("Royal.CLASSLINK.Asell.ME", PROD)).isEqualTo(new Host(Kind.INSTITUTE, "royal"));
     }
 
     @Test
