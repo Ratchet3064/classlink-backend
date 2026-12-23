@@ -89,7 +89,7 @@ jobs:
       - name: Check the live health endpoint
         run: |
           for i in $(seq 1 20); do
-            if curl -fsS https://class.asell.me/api/health; then exit 0; fi
+            if curl -fsS https://classlink.asell.me/api/health; then exit 0; fi
             sleep 6
           done
           echo "Backend did not become healthy in time" && exit 1

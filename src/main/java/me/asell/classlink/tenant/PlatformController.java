@@ -14,7 +14,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
-/** Endpoints of the platform site (class.asell.me). TenantFilter only allows them there. */
+/** Endpoints of the platform site (classlink.asell.me). TenantFilter only allows them there. */
 @RestController
 @RequestMapping("/api/platform")
 public class PlatformController {

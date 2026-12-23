@@ -5,13 +5,13 @@ How ClassLink is built and why. Requirements are in `spec.md`.
 ## 1. Overview
 
 ```
- Browser  https://royal.class.asell.me
+ Browser  https://royal.classlink.asell.me
     |
     |  DNS: Cloudflare, DNS only (A class, A *.class -> VPS IP)
     v
  +-------------------------- VPS ---------------------------------+
  |  nginx (host)                                                   |
- |   - TLS: Let's Encrypt wildcard cert (class.asell.me + *.)      |
+ |   - TLS: Let's Encrypt wildcard cert (classlink.asell.me + *.)      |
  |   - /        -> static files /var/www/classlink (React build)   |
  |   - /api/... -> http://127.0.0.1:8080 (Host header passed on)   |
  |                                                                  |
@@ -25,7 +25,7 @@ How ClassLink is built and why. Requirements are in `spec.md`.
 ```
 
 - **Same origin.** The frontend and the API are served from the same host
-  (`royal.class.asell.me` and `royal.class.asell.me/api`), so there is no CORS, and the auth
+  (`royal.classlink.asell.me` and `royal.classlink.asell.me/api`), so there is no CORS, and the auth
   cookie is sent automatically.
 - **Two repos.** `classlink-frontend` (React) and `classlink-backend` (Spring Boot + infra).
   A feature that touches both uses the same `feat/<name>` branch name in both.
@@ -58,7 +58,7 @@ How ClassLink is built and why. Requirements are in `spec.md`.
 
 1. `/api/health` and `/api/auth/csrf` pass on any host without an institute.
 2. Read the host name (`request.getServerName()`, from the `Host` header nginx passes on),
-   e.g. `royal.class.asell.me`. `HostParser` strips `app.base-domain` (`class.asell.me` in prod,
+   e.g. `royal.classlink.asell.me`. `HostParser` strips `app.base-domain` (`classlink.asell.me` in prod,
    `localhost` in dev) to get the slug: `royal`. Only one level of subdomain is valid.
 3. No slug (the bare base domain) means the **platform site**: only `/api/platform/**`
    (institute sign-up, slug check) is allowed; anything else is 404.
@@ -358,7 +358,7 @@ src/
 ```
 
 - `lib/tenant.ts` works out from `window.location.hostname` whether we are on the platform site
-  (`class.asell.me`) or an institute (`royal.class.asell.me`), using `VITE_BASE_DOMAIN`.
+  (`classlink.asell.me`) or an institute (`royal.classlink.asell.me`), using `VITE_BASE_DOMAIN`.
 - Every API call goes through `lib/api.ts` (relative `/api/...` URLs, cookies included,
   CSRF header added, errors turned into exceptions). File uploads use `apiUpload` (FormData).
 - Charts use Recharts (from `feat/papers-marks`: the progress chart in `features/results`).
@@ -404,7 +404,7 @@ src/
 1. Install Docker + compose plugin, nginx, certbot + `python3-certbot-dns-cloudflare`.
 2. Cloudflare DNS (DNS only, grey cloud): `A class -> VPS IP`, `A *.class -> VPS IP`.
 3. Certificate:
-   `certbot certonly --dns-cloudflare --dns-cloudflare-credentials /root/.secrets/cloudflare.ini -d class.asell.me -d '*.class.asell.me'`
+   `certbot certonly --dns-cloudflare --dns-cloudflare-credentials /root/.secrets/cloudflare.ini -d classlink.asell.me -d '*.classlink.asell.me'`
    (Cloudflare API token with Zone:DNS:Edit for asell.me). The certbot systemd timer renews it;
    a deploy hook reloads nginx.
 4. Copy `infra/nginx.conf` to `/etc/nginx/sites-available/classlink`, enable it, reload.
@@ -412,7 +412,7 @@ src/
 6. Create a deploy user with an SSH key; its private key goes into GitHub secrets.
 
 > Why not Cloudflare's SSL: Cloudflare's free Universal SSL covers only one level of subdomain
-> (`*.asell.me`), not `*.class.asell.me`. So the records are DNS-only and the VPS terminates TLS.
+> (`*.asell.me`), not `*.classlink.asell.me`. So the records are DNS-only and the VPS terminates TLS.
 
 ### 9.2 Continuous deployment
 

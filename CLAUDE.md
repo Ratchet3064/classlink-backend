@@ -123,7 +123,7 @@ Inside a feature package:
 
 Push to `main` -> `.github/workflows/ci-cd.yml`: tests -> image to `ghcr.io/ratchet3064/classlink-backend`
 -> copies `infra/docker-compose.yml` to `/opt/classlink` -> `docker compose pull && up -d` -> checks
-`https://class.asell.me/api/health`. The deploy job only runs when the repo variable
+`https://classlink.asell.me/api/health`. The deploy job only runs when the repo variable
 `DEPLOY_ENABLED` is `true`. `infra/nginx.conf` is installed on the VPS by hand (see README).
 
 ## Shared rules (both repos)
@@ -156,8 +156,8 @@ demo-class-link/                  plain folder, NOT a git repo
 
 ### Domain and URLs
 
-- Platform site (landing + institute sign-up): `https://class.asell.me`
-- Institute: `https://<slug>.class.asell.me`, e.g. `royal.class.asell.me`
+- Platform site (landing + institute sign-up): `https://classlink.asell.me`
+- Institute: `https://<slug>.classlink.asell.me`, e.g. `royal.classlink.asell.me`
 - Dev: platform `http://localhost:5173`, institute `http://royal.localhost:5173`
 - The API is always same-origin under `/api`. No CORS.
 

@@ -15,12 +15,12 @@ import org.springframework.web.filter.OncePerRequestFilter;
 
 /**
  * Runs first on every request (before Spring Security) and decides which institute it is for,
- * based on the host name: royal.class.asell.me -> institute "royal".
+ * based on the host name: royal.classlink.asell.me -> institute "royal".
  *
  * Rules for /api requests:
  *  - /api/health and /api/auth/csrf are allowed on any host, without an institute
  *    (deploy checks; the sign-up form on the platform site needs a CSRF token too).
- *  - Platform host (class.asell.me): only /api/platform/** (sign-up). Anything else -> 404.
+ *  - Platform host (classlink.asell.me): only /api/platform/** (sign-up). Anything else -> 404.
  *  - Institute host: the institute must exist and be active, otherwise 404. Its id is put in
  *    TenantContext for the rest of the request. /api/platform/** is not available here.
  *  - Any other host -> 404.

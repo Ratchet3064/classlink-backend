@@ -1,11 +1,11 @@
 # classlink-backend
 
 REST API for **ClassLink**, a multi-tenant management system for Sri Lankan tuition institutes.
-Each institute gets its own subdomain (`royal.class.asell.me`), and its data is kept separate
+Each institute gets its own subdomain (`royal.classlink.asell.me`), and its data is kept separate
 in a shared MySQL database using Hibernate's `@TenantId`.
 
 - Frontend: [classlink-frontend](https://github.com/Ratchet3064/classlink-frontend)
-- Live: https://class.asell.me
+- Live: https://classlink.asell.me
 
 ## Documentation
 
@@ -163,8 +163,8 @@ don't exist yet) and rebuilds them every night at 03:00, with dates relative to 
 
 | Institute | Address | What's in it |
 |---|---|---|
-| Vertex Academy | https://vertex.class.asell.me (locally http://vertex.localhost:5173) | 92 students, 6 classes, 4 teachers, 26 weeks of attendance, fees, papers and marks, and a few approved "Demo example" AI texts |
-| Prism Tuition | https://prism.class.asell.me (locally http://prism.localhost:5173) | 10 students, 1 class, 4 weeks: shows that institutes are kept apart |
+| Vertex Academy | https://vertex.classlink.asell.me (locally http://vertex.localhost:5173) | 92 students, 6 classes, 4 teachers, 26 weeks of attendance, fees, papers and marks, and a few approved "Demo example" AI texts |
+| Prism Tuition | https://prism.classlink.asell.me (locally http://prism.localhost:5173) | 10 students, 1 class, 4 weeks: shows that institutes are kept apart |
 
 Every login uses the password `classlink-demo`. The login page has a button for each:
 
@@ -334,7 +334,7 @@ Pushing to `main` runs `.github/workflows/ci-cd.yml`:
 2. Build the Docker image and push `ghcr.io/ratchet3064/classlink-backend:<sha>` and `:latest`
 3. Copy `infra/docker-compose.yml` to `/opt/classlink` on the VPS
 4. `docker compose pull backend && docker compose up -d` (Flyway migrates on startup)
-5. Wait for `https://class.asell.me/api/health` to answer
+5. Wait for `https://classlink.asell.me/api/health` to answer
 
 GitHub secrets: `VPS_HOST`, `VPS_USER`, `VPS_SSH_KEY` (private key of the deploy user).
 Steps 2–5 only run when the repository variable `DEPLOY_ENABLED` is `true`
@@ -365,7 +365,7 @@ echo "dns_cloudflare_api_token = <TOKEN>" | sudo tee /root/.secrets/cloudflare.i
 sudo chmod 600 /root/.secrets/cloudflare.ini
 sudo certbot certonly --dns-cloudflare \
   --dns-cloudflare-credentials /root/.secrets/cloudflare.ini \
-  -d class.asell.me -d '*.class.asell.me' \
+  -d classlink.asell.me -d '*.classlink.asell.me' \
   --deploy-hook "systemctl reload nginx"
 #    certbot's systemd timer renews automatically: check with  sudo certbot renew --dry-run
 
@@ -375,9 +375,9 @@ sudo ln -s /etc/nginx/sites-available/classlink /etc/nginx/sites-enabled/classli
 sudo nginx -t && sudo systemctl reload nginx
 
 # 6. Production settings: create /opt/classlink/.env from .env.example with strong passwords
-#    and APP_BASE_DOMAIN=class.asell.me; for the public demo also APP_DEMO_DATA=true and
+#    and APP_BASE_DOMAIN=classlink.asell.me; for the public demo also APP_DEMO_DATA=true and
 #    ANTHROPIC_API_KEY=<key> (then: cd /opt/classlink && docker compose up -d)
 ```
 
 Why Let's Encrypt and not Cloudflare SSL: Cloudflare's free certificate covers only one level of
-subdomain (`*.asell.me`), and institutes live two levels down (`royal.class.asell.me`).
+subdomain (`*.asell.me`), and institutes live two levels down (`royal.classlink.asell.me`).

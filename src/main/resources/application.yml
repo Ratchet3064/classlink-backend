@@ -39,7 +39,7 @@ server:
   forward-headers-strategy: native
 
 app:
-  # Stripped from the host name to find the institute slug: royal.class.asell.me -> royal
+  # Stripped from the host name to find the institute slug: royal.classlink.asell.me -> royal
   base-domain: ${APP_BASE_DOMAIN:localhost}
   # Signs login tokens. Required: the app will not start without it (see JwtService).
   jwt-secret: ${JWT_SECRET:}
