@@ -119,7 +119,7 @@ can't see or use another's students, classes, halls, teachers or parents.
   only if the owner turned it on in Settings.
 - **Materials** (PDF, JPEG, PNG, at most 20 MB) are stored on disk under
   `APP_UPLOAD_DIR/<institute id>/<random name>` and downloaded only through the API, which checks who
-  may see them. Locally that is `./uploads` (git-ignored); on the VPS the Docker volume `uploads`.
+  may see them. Locally that is `./uploads` (git-ignored); on the server the Docker volume `uploads`.
 
 ## Owner reports
 
@@ -143,8 +143,8 @@ Three places use the Claude API (details: [`docs/architecture.md`](docs/architec
 The AI never changes data: it only writes `ai_draft` rows with the exact facts it was given.
 Only `ai/ClaudeAiWriter` calls Claude.
 
-To turn it on, set `ANTHROPIC_API_KEY` in `.env` (on the VPS in `/opt/classlink/.env`, then
-`docker compose up -d`). Without a key the AI buttons say "AI is not set up" and everything else
+To turn it on, set `ANTHROPIC_API_KEY` in `.env` (on the server in `/opt/classlink/.env`, then
+`sudo /opt/classlink/deploy.sh --apply-settings`). Without a key the AI buttons say "AI is not set up" and everything else
 works. For a local demo without a key, set `APP_AI_FAKE=true`: the AI buttons then give fixed sample
 texts marked "no AI was used". Tests never call Claude (`support/FakeAiWriter`).
 
@@ -279,9 +279,10 @@ Integration tests start a real MySQL with Testcontainers (skipped if Docker is n
 ```
 src/main/java/me/asell/classlink/
   ClassLinkApplication.java
-  config/     SecurityConfig (CSRF, URL rules, JWT filter), JpaConfig, ClockConfig, SchedulingConfig
+  config/     SecurityConfig (CSRF, URL rules, JWT filter), AdminTokenFilter, JpaConfig, ClockConfig, SchedulingConfig
   common/     TenantScopedEntity, ApiError, GlobalExceptionHandler, exceptions
-  tenant/     TenantFilter, TenantContext, TenantIdResolver, HostParser, Institute, sign-up
+  tenant/     TenantFilter, TenantContext, TenantIdResolver, HostParser, Institute, sign-up (+ SignUpRateLimit),
+              InstituteEraser, PlatformAdminService (list/delete junk institutes, for admin.sh)
   auth/       JwtService, JwtAuthFilter, AuthCookies, AuthService, AuthController
   user/       AppUser, Role, UserService, UserController (staff accounts, reset password)
   audit/      AuditLog, AuditService (who changed what, insert-only)
@@ -301,10 +302,13 @@ src/main/resources/
   db/migration/                 Flyway migrations (V1__auth_tenancy.sql, V2__classes_students.sql, ...)
 src/test/java/.../support/IntegrationTest.java   shared Testcontainers MySQL + helpers
 infra/
-  docker-compose.yml            MySQL + backend (local dev uses only MySQL); volumes for data and uploads
-  nginx.conf                    VPS reverse proxy + static frontend (uploads up to 25 MB)
+  docker-compose.yml            local dev: MySQL (+ optionally the backend image)
+  docker-compose.prod.yml       production: nginx, frontend, backend, MySQL (memory limits for 2 GB)
+  nginx/                        the edge nginx image: HTTPS, wildcard subdomains, /api -> backend
+  server/                       deploy.sh, backup.sh, restore.sh, admin.sh, install.sh, prepare.sh,
+                                systemd timers, production.env.example (all installed into /opt/classlink)
 Dockerfile                      2-stage build (JDK 17 -> JRE 17)
-.github/workflows/ci-cd.yml     test -> image -> deploy
+.github/workflows/ci-cd.yml     test, and (DEPLOY_ENABLED) images to GHCR -> :prod -> wait until live
 ```
 
 More packages arrive milestone by milestone; see [`docs/architecture.md`](docs/architecture.md).
@@ -312,72 +316,133 @@ More packages arrive milestone by milestone; see [`docs/architecture.md`](docs/a
 ## Configuration
 
 All settings come from environment variables, listed in `.env.example`. Locally they are read
-from `.env` (git-ignored). On the VPS they are in `/opt/classlink/.env`.
+from `.env` (git-ignored). On the server they are in `/opt/classlink/.env` (from
+`infra/server/production.env.example`, root only).
 
 Uploaded materials go to `APP_UPLOAD_DIR` (default `./uploads`). In Docker Compose it is
-`/data/uploads`, the named volume `uploads`, so files survive a new image. Back it up with the database.
+`/data/uploads`, the named volume `uploads`, so files survive a new image. The nightly backup includes it.
 
 AI: `ANTHROPIC_API_KEY` turns it on; `APP_AI_MODEL` picks the model (default `claude-sonnet-5-5`;
 `claude-opus-5-5` for higher quality at twice the price); `APP_AI_DAILY_LIMIT` (default 100) caps the
 AI drafts per institute per day, and `APP_AI_DEMO_DAILY_LIMIT` (default 20) the demo institutes'.
 The live site also sets `APP_DEMO_DATA=true` for the demo institutes.
 
-> **Updating an existing VPS to `feat/papers-marks`:** `infra/nginx.conf` now allows 25 MB uploads
-> (`client_max_body_size`). Copy it again by hand (step 5 below) and reload nginx; the volume is
-> created by `docker compose up`.
+Platform: `APP_SIGNUP_LIMIT_PER_DAY` (default 10) new institutes per IP address in 24 hours;
+`APP_ADMIN_TOKEN` turns on the admin API that `admin.sh` uses (empty = off).
 
 ## Deployment
 
-Pushing to `main` runs `.github/workflows/ci-cd.yml`:
+Live at https://classlink.asell.me on one AWS EC2 t3.small (Sydney, Ubuntu 24.04, 2 GB RAM,
+Elastic IP 15.134.52.36). Design and reasons: [`docs/architecture.md`](docs/architecture.md) section 9.
 
-1. `./mvnw verify`
-2. Build the Docker image and push `ghcr.io/ratchet3064/classlink-backend:<sha>` and `:latest`
-3. Copy `infra/docker-compose.yml` to `/opt/classlink` on the VPS
-4. `docker compose pull backend && docker compose up -d` (Flyway migrates on startup)
-5. Wait for `https://classlink.asell.me/api/health` to answer
+**How a release goes live.** GitHub Actions never logs in to the server (SSH is open only to the
+owner's IP).
+1. Pushing to `main` runs the tests and, only when the repository variable `DEPLOY_ENABLED` is
+   `true`, publishes images to GHCR: `classlink-backend` and `classlink-nginx` from this repo,
+   `classlink-frontend` from the frontend repo. Each image is tagged with its commit and `:prod`.
+2. On the server, `deploy.sh` runs every minute. It pulls `:prod`, starts what changed (a database
+   backup first if the backend changes) and checks the site through HTTPS. If the site isn't healthy
+   within 5 minutes, it goes back to the previous versions by itself.
+3. The workflow's `live` job waits until the site reports the new commit, and fails with a clear
+   message if it doesn't.
 
-GitHub secrets: `VPS_HOST`, `VPS_USER`, `VPS_SSH_KEY` (private key of the deploy user).
-Steps 2–5 only run when the repository variable `DEPLOY_ENABLED` is `true`
-(Settings → Secrets and variables → Actions → Variables). Until then the deploy job is skipped,
-and tests still run on every push.
+On the server:
 
-### One-time VPS setup (Ubuntu)
+| Command | What it does |
+|---|---|
+| `journalctl -u classlink-deploy -f` | watch deploys (and rollbacks) |
+| `sudo /opt/classlink/deploy.sh --check` | is everything in place? |
+| `sudo /opt/classlink/deploy.sh --apply-settings` | after editing `.env`: restart what uses it |
+| `sudo /opt/classlink/backup.sh` | back up now (also every night at 02:30) |
+| `sudo /opt/classlink/restore.sh <db-…sql.gz> [<uploads-…tar.gz>]` | put a backup back |
+| `sudo /opt/classlink/admin.sh list` / `delete <slug>` | list institutes / delete a junk one |
+| `cd ~/classlink-backend && git pull && sudo infra/server/install.sh` | update the server's scripts and compose file after `infra/` changed |
+
+Copy the backups to your laptop now and then (run on the laptop; the folder is root-only, so tar runs
+with sudo on the server):
 
 ```bash
-# 1. Software
-sudo apt update && sudo apt install -y nginx certbot python3-certbot-dns-cloudflare rsync
-curl -fsSL https://get.docker.com | sh
-
-# 2. Deploy user (used by GitHub Actions for both repos)
-sudo adduser --disabled-password deploy
-sudo usermod -aG docker deploy
-sudo mkdir -p /opt/classlink /var/www/classlink
-sudo chown deploy:deploy /opt/classlink /var/www/classlink
-#    add the deploy public key to /home/deploy/.ssh/authorized_keys
-
-# 3. DNS on Cloudflare (DNS only / grey cloud):
-#    A  class    -> <VPS IP>
-#    A  *.class  -> <VPS IP>
-
-# 4. Wildcard certificate (Cloudflare API token with Zone:DNS:Edit on asell.me)
-sudo mkdir -p /root/.secrets
-echo "dns_cloudflare_api_token = <TOKEN>" | sudo tee /root/.secrets/cloudflare.ini
-sudo chmod 600 /root/.secrets/cloudflare.ini
-sudo certbot certonly --dns-cloudflare \
-  --dns-cloudflare-credentials /root/.secrets/cloudflare.ini \
-  -d classlink.asell.me -d '*.classlink.asell.me' \
-  --deploy-hook "systemctl reload nginx"
-#    certbot's systemd timer renews automatically: check with  sudo certbot renew --dry-run
-
-# 5. nginx
-sudo cp infra/nginx.conf /etc/nginx/sites-available/classlink
-sudo ln -s /etc/nginx/sites-available/classlink /etc/nginx/sites-enabled/classlink
-sudo nginx -t && sudo systemctl reload nginx
-
-# 6. Production settings: create /opt/classlink/.env from .env.example with strong passwords
-#    and APP_BASE_DOMAIN=classlink.asell.me; for the public demo also APP_DEMO_DATA=true and
-#    ANTHROPIC_API_KEY=<key> (then: cd /opt/classlink && docker compose up -d)
+ssh ubuntu@15.134.52.36 'sudo tar czf - -C /opt/classlink backups' > classlink-backups-$(date +%F).tar.gz
 ```
+
+### Server setup, in order (by hand, once)
+
+Never paste a secret into a chat, an issue or a commit: you type them only into files on the server.
+
+**A. Prepare the server** (SSH in as `ubuntu`):
+
+```bash
+sudo apt-get update && sudo apt-get -y upgrade && sudo apt-get install -y ca-certificates curl git
+# Docker, from Docker's official repository
+sudo install -m 0755 -d /etc/apt/keyrings
+sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+sudo chmod a+r /etc/apt/keyrings/docker.asc
+echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu $(. /etc/os-release && echo "$VERSION_CODENAME") stable" | sudo tee /etc/apt/sources.list.d/docker.list
+sudo apt-get update && sudo apt-get install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+sudo usermod -aG docker ubuntu        # log out and back in once after this
+# The code (public repo, read-only clone; add -b feat/deploy to try the branch before it is merged)
+git clone https://github.com/Ratchet3064/classlink-backend.git ~/classlink-backend
+sudo ~/classlink-backend/infra/server/prepare.sh   # 2 GB swap, swappiness 10
+sudo ~/classlink-backend/infra/server/install.sh   # /opt/classlink, scripts, timers
+```
+
+**B. Cloudflare token and wildcard certificate.**
+
+1. Cloudflare dashboard → My Profile → API Tokens → Create Token → template "Edit zone DNS".
+   - Permissions: Zone · DNS · Edit.
+   - Zone Resources: Include · Specific zone · `asell.me`.
+   - Optional: Client IP Address Filtering → `15.134.52.36`.
+   - Create it, and copy the token (it is shown once).
+2. On the server:
+
+```bash
+sudo snap install --classic certbot && sudo ln -sf /snap/bin/certbot /usr/bin/certbot
+sudo snap set certbot trust-plugin-with-root=ok && sudo snap install certbot-dns-cloudflare
+sudo snap connect certbot:plugin certbot-dns-cloudflare
+sudo install -d -m 700 /root/.secrets
+sudo nano /root/.secrets/cloudflare.ini      # one line: dns_cloudflare_api_token = <paste token>
+sudo chmod 600 /root/.secrets/cloudflare.ini
+sudo certbot certonly --dns-cloudflare --dns-cloudflare-credentials /root/.secrets/cloudflare.ini \
+  --dns-cloudflare-propagation-seconds 30 --cert-name classlink \
+  -d classlink.asell.me -d '*.classlink.asell.me'
+sudo certbot renew --dry-run                 # auto-renewal works (snap timer)
+```
+
+`install.sh` already placed a renewal hook that reloads nginx after each renewal.
+
+**C. Production settings** (`/opt/classlink/.env`):
+
+```bash
+sudo cp /opt/classlink/production.env.example /opt/classlink/.env
+openssl rand -base64 48   # JWT_SECRET
+openssl rand -hex 24      # MYSQL_PASSWORD   (run again for MYSQL_ROOT_PASSWORD)
+openssl rand -hex 32      # APP_ADMIN_TOKEN
+sudo nano /opt/classlink/.env   # paste each value; paste the Anthropic API key into ANTHROPIC_API_KEY
+sudo chmod 600 /opt/classlink/.env && sudo chown root:root /opt/classlink/.env
+sudo /opt/classlink/deploy.sh --check   # must say "ready"
+```
+
+Use a new Anthropic key made only for this server, with a monthly spend limit in the Anthropic Console.
+
+**D. GitHub (both repos), Settings → Secrets and variables → Actions.**
+- **Secrets:** none needed. Delete `VPS_HOST`, `VPS_USER` and `VPS_SSH_KEY` if they exist.
+- **Variables:** leave `DEPLOY_ENABLED` unset until step E.
+
+**E. Go live.**
+1. In both repos, set the variable `DEPLOY_ENABLED` = `true`.
+2. In this repo: Actions → Backend CI/CD → Run workflow (main).
+3. When the `release` job is green, open your GitHub profile → Packages → `classlink-backend` and
+   `classlink-nginx` → Package settings → Change visibility → **Public**. (The images contain no secrets.)
+4. Do the same for the frontend repo (Frontend CI/CD → Run workflow) and the `classlink-frontend` package.
+5. Within about a minute the server deploys (the first start takes about a minute more), and each
+   workflow's `live` job turns green. Watch it with `journalctl -u classlink-deploy -f`.
+6. Check:
+   - https://classlink.asell.me and https://vertex.classlink.asell.me load
+   - `sudo /opt/classlink/backup.sh` runs once
+   - `sudo /opt/classlink/admin.sh list` shows the institutes
+
+Running costs: only the t3.small, its 30 GB gp3 disk and the Elastic IP. No RDS, load balancer, S3 or
+CloudWatch. GHCR and GitHub Actions are free for public repos.
 
 Why Let's Encrypt and not Cloudflare SSL: Cloudflare's free certificate covers only one level of
 subdomain (`*.asell.me`), and institutes live two levels down (`royal.classlink.asell.me`).

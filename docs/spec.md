@@ -183,10 +183,15 @@ Decisions for `feat/ai`:
 - **Security (data about children).** HTTPS only; passwords hashed with BCrypt; JWT in an
   httpOnly, Secure cookie; CSRF protection; role checks on every endpoint (`@PreAuthorize`);
   no secrets in git; least data sent to the AI; audit log for sensitive changes.
-- **Hosting.** One VPS. DNS on Cloudflare (DNS only, not proxied): `classlink.asell.me` and
-  `*.classlink.asell.me`. Let's Encrypt wildcard certificate via certbot + Cloudflare DNS plugin,
-  auto-renewed.
-- **Continuous deployment.** Pushing to `main` deploys automatically (GitHub Actions).
+- **Hosting.** One small server (AWS EC2 t3.small, 2 GB RAM), everything in Docker Compose, kept
+  cheap (no managed database or load balancer). DNS on Cloudflare (DNS only, not proxied):
+  `classlink.asell.me` and `*.classlink.asell.me`. Let's Encrypt wildcard certificate via certbot +
+  Cloudflare DNS plugin, auto-renewed. Nightly backups of the database and uploaded files.
+- **Continuous deployment.** Pushing to `main` deploys automatically: GitHub Actions publishes images,
+  the server picks them up within a minute, checks the site and rolls back by itself if it isn't
+  healthy. GitHub never logs in to the server.
+- **Abuse.** Public sign-ups are limited per IP address (10 a day by default); the platform owner can
+  list and delete junk institutes on the server.
 - **Usability.** Works on a phone (parents, students) and on a desk PC (office). Door screen works
   with a USB QR scanner (acts as a keyboard) or typing.
 - **Local time zone** Asia/Colombo; currency LKR.
@@ -235,3 +240,4 @@ super-admin console, offline mode.
 | 6 | `feat/ai` | both |
 | 7 | `feat/demo-data` | both |
 | 8 | `feat/ui-polish` | frontend (backend: docs only) |
+| 9 | `feat/deploy` | both: live at `classlink.asell.me` |
