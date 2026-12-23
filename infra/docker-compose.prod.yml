@@ -1,0 +1,111 @@
+# ClassLink in production: everything on one server, in Docker.
+#
+#   nginx     HTTPS on ports 80/443, sends /api to the backend and the rest to the frontend
+#   frontend  the React app (static files)
+#   backend   Spring Boot; also on 127.0.0.1:8080 for admin.sh (never reachable from outside)
+#   mysql     the database (not published at all)
+#
+# On the server this file is /opt/classlink/docker-compose.yml (copied by infra/server/install.sh).
+# Don't run "docker compose" by hand without the env files: use the scripts in /opt/classlink, which run
+#   docker compose -p classlink --env-file .env --env-file versions.env ...
+# .env holds the secrets (never in git); versions.env says which release of each image runs (written
+# by deploy.sh). Memory limits are set for a 2 GB server with 2 GB swap.
+
+name: classlink
+
+x-logging: &logging
+  # Capped log files, so logs can never fill the disk
+  driver: local
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  mysql:
+    image: mysql:8.4
+    restart: unless-stopped
+    command:
+      # Small-server settings: 192 MB cache instead of 128 MB default is plenty for ClassLink's data,
+      # performance_schema off saves about 200 MB, and the app never needs more than ~10 connections.
+      - --innodb-buffer-pool-size=192M
+      - --performance-schema=OFF
+      - --max-connections=30
+      - --table-open-cache=400
+      - --tmp-table-size=16M
+      - --max-heap-table-size=16M
+      - --skip-name-resolve
+    environment:
+      MYSQL_DATABASE: ${MYSQL_DATABASE}
+      MYSQL_USER: ${MYSQL_USER}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      TZ: Asia/Colombo
+    volumes:
+      - mysql-data:/var/lib/mysql
+    healthcheck:
+      # The password is read inside the container, so it never shows in "docker inspect"
+      test: ["CMD-SHELL", "MYSQL_PWD=\"$$MYSQL_ROOT_PASSWORD\" mysqladmin ping -h localhost -u root --silent"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    mem_limit: 640m
+    logging: *logging
+
+  backend:
+    image: ${REGISTRY:-ghcr.io/ratchet3064}/classlink-backend:${BACKEND_TAG:?run deploy.sh, it writes versions.env}
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+    environment:
+      DB_URL: jdbc:mysql://mysql:3306/${MYSQL_DATABASE}
+      DB_USERNAME: ${MYSQL_USER}
+      DB_PASSWORD: ${MYSQL_PASSWORD}
+      APP_BASE_DOMAIN: ${APP_BASE_DOMAIN}
+      JWT_SECRET: ${JWT_SECRET}
+      APP_COOKIE_SECURE: "true"   # production is always HTTPS
+      APP_UPLOAD_DIR: /data/uploads
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}   # empty = AI off
+      APP_AI_MODEL: ${APP_AI_MODEL:-claude-sonnet-5-5}
+      APP_AI_DAILY_LIMIT: ${APP_AI_DAILY_LIMIT:-100}
+      APP_AI_DEMO_DAILY_LIMIT: ${APP_AI_DEMO_DAILY_LIMIT:-20}
+      APP_DEMO_DATA: ${APP_DEMO_DATA:-false}
+      APP_ADMIN_TOKEN: ${APP_ADMIN_TOKEN:-}
+      APP_SIGNUP_LIMIT_PER_DAY: ${APP_SIGNUP_LIMIT_PER_DAY:-10}
+      # Java memory for a 2 GB server: heap 256-512 MB, Serial GC (least overhead for a small heap)
+      JAVA_TOOL_OPTIONS: >-
+        -Xms256m -Xmx512m -XX:MaxMetaspaceSize=192m -XX:ReservedCodeCacheSize=64m -Xss512k -XX:+UseSerialGC
+      SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE: "5"
+      SERVER_TOMCAT_THREADS_MAX: "50"
+      TZ: Asia/Colombo
+    ports:
+      - "127.0.0.1:8080:8080"   # only for admin.sh on the server itself
+    volumes:
+      - uploads:/data/uploads   # class materials; kept when the container is replaced
+    mem_limit: 900m
+    logging: *logging
+
+  frontend:
+    image: ${REGISTRY:-ghcr.io/ratchet3064}/classlink-frontend:${FRONTEND_TAG:?run deploy.sh, it writes versions.env}
+    restart: unless-stopped
+    mem_limit: 32m
+    logging: *logging
+
+  nginx:
+    image: ${REGISTRY:-ghcr.io/ratchet3064}/classlink-nginx:${NGINX_TAG:?run deploy.sh, it writes versions.env}
+    restart: unless-stopped
+    depends_on:
+      - backend
+      - frontend
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      # The whole folder, because live/ only holds links into archive/. Read-only.
+      - /etc/letsencrypt:/etc/letsencrypt:ro
+    mem_limit: 64m
+    logging: *logging
+
+volumes:
+  mysql-data:
+  uploads:
